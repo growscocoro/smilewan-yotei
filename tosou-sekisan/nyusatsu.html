@@ -210,7 +210,7 @@ function draw() {
 }
 function fill(d) {
   rows = (d && d.rows) || [];
-  var t = d && d.synced_at ? new Date(d.synced_at.replace(' ', 'T')) : null;
+  var t = d && d.synced_at ? new Date(String(d.synced_at).replace(' ', 'T').replace(/\.\d+/, '').replace(/([+-]\d\d)$/, '$1:00')) : null;
   $('synced').textContent = t && !isNaN(t) ? '最後に届いた時刻：' + (t.getMonth() + 1) + '月' + t.getDate() + '日 ' + t.getHours() + ':' + ('0' + t.getMinutes()).slice(-2) + '（全部で' + rows.length + '件）' : '';
   draw();
 }
