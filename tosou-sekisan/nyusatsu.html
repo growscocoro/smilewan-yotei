@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>入札</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px 14px 60px; background: #f1f3f4; color: #202124; font-family: -apple-system, 'Hiragino Sans', 'Yu Gothic', Meiryo, sans-serif; font-size: 16px; }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 22px; color: #1a3a5f; margin: 4px 2px 6px; }
+  h2 { font-size: 17px; color: #1a3a5f; margin: 24px 2px 6px; padding-left: 9px; border-left: 5px solid #1a3a5f; }
+  .lead { font-size: 13px; color: #5f6368; margin: 0 2px 10px; line-height: 1.7; }
+  .card { background: #fff; border: 1px solid #dadce0; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  label.f { display: block; font-size: 13px; color: #5f6368; margin: 10px 0 3px; } label.f:first-child { margin-top: 0; }
+  input[type=text] { width: 100%; font-size: 16px; padding: 10px; border: 1px solid #c0c4c9; border-radius: 8px; background: #fffde7; font-family: inherit; color: #202124; }
+  input.num { text-align: right; }
+  .row { display: flex; gap: 8px; } .row > div { flex: 1; min-width: 0; } .narrow { flex: 0 0 76px !important; } .mid { flex: 0 0 120px !important; }
+  button { font-size: 16px; font-family: inherit; font-weight: bold; border-radius: 8px; padding: 11px 14px; border: 1px solid #1a3a5f; background: #fff; color: #1a3a5f; }
+  button.main { background: #1a3a5f; color: #fff; width: 100%; font-size: 17px; padding: 13px; margin-top: 4px; }
+  button.del { border-color: #c0c4c9; color: #c5221f; padding: 6px 10px; font-size: 13px; }
+  button.mv { border-color: #c0c4c9; color: #5f6368; padding: 6px 10px; font-size: 13px; }
+  button:disabled { opacity: .5; }
+  .item .top { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; } .item .no { font-weight: bold; color: #1a3a5f; } .item .sp { margin-left: auto; }
+  .bgRow { display: flex; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid #eceff1; } .bgRow:last-child { border-bottom: 0; }
+  .bgRow .n { flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; word-break: break-all; } .bgRow .n small { display: block; color: #5f6368; font-size: 11px; }
+  .bgRow .v { flex: 0 0 128px; display: flex; align-items: center; gap: 4px; font-size: 12px; color: #5f6368; } .bgRow .v input { padding: 8px; }
+  .sub { font-size: 13px; font-weight: bold; color: #1a3a5f; background: #e8f0fe; border-radius: 4px; padding: 4px 8px; margin: 12px 0 2px; } .sub:first-child { margin-top: 0; }
+  .msg { white-space: pre-wrap; font-size: 14px; line-height: 1.6; margin: 8px 2px 0; min-height: 1em; } .msg.ok { color: #188038; } .msg.ng { color: #c5221f; }
+  .links { font-size: 14px; margin: 22px 2px; line-height: 2; } .links a { color: #1a73e8; }
+  .dirty { font-size: 12px; color: #b06000; margin-left: 8px; font-weight: normal; }
+  .job .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; } .tag { font-size: 12px; font-weight: bold; border-radius: 4px; padding: 2px 8px; background: #e8f0fe; color: #1a3a5f; }
+  .tag.ok { background: #e6f4ea; color: #137333; } .tag.wait { background: #fef7e0; color: #b06000; } .tag.ng { background: #f1f3f4; color: #5f6368; } .tag.hot { background: #fce8e6; color: #c5221f; }
+  .job .name { font-size: 16px; font-weight: bold; line-height: 1.5; word-break: break-all; } .job .meta { font-size: 13px; color: #5f6368; line-height: 1.7; margin-top: 4px; word-break: break-all; }
+  .job .kv { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 14px; } .job .kv b { color: #1a3a5f; }
+  .job .btns { display: flex; gap: 8px; margin-top: 10px; } .job .btns a { flex: 1; text-align: center; text-decoration: none; font-weight: bold; font-size: 15px; border-radius: 8px; padding: 11px 8px; border: 1px solid #1a3a5f; color: #1a3a5f; background: #fff; }
+  .job .btns a.go { background: #1a3a5f; color: #fff; } .job.off { opacity: .6; }
+  .opt { font-size: 14px; margin: 0 2px 10px; display: flex; align-items: center; gap: 8px; }
+</style>
+<style>
+:root { color-scheme: light; --ink: #1b2430; --sub: #667085; --line: #e4e8ee; --navy: #1f3a5f; --navy2: #2b4f80; --tint: #eef3fb; --blue: #2563c9; --ok: #12805c; --warn: #b54708; --ng: #c5221f; --bg: #f4f6f9; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', Meiryo, sans-serif; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+
+/* 上のメニュー */
+.qb-top { position: sticky; top: 0; z-index: 10; margin: -14px -14px 16px; background: rgba(255,255,255,.92); -webkit-backdrop-filter: saturate(160%) blur(10px); backdrop-filter: saturate(160%) blur(10px); border-bottom: 1px solid var(--line); }
+.qb-in { max-width: 640px; margin: 0 auto; padding: 10px 14px 0; }
+.qb-brand { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--navy); letter-spacing: .04em; }
+.qb-brand i { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, var(--navy) 0 50%, #4c7fd0 50% 100%); display: inline-block; }
+.qb-top nav { display: flex; gap: 2px; margin-top: 6px; overflow-x: auto; scrollbar-width: none; }
+.qb-top nav::-webkit-scrollbar { display: none; }
+.qb-top nav a { flex: 1; text-align: center; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--sub); text-decoration: none; padding: 9px 10px 10px; border-bottom: 3px solid transparent; }
+.qb-top nav a.on { color: var(--navy); border-bottom-color: var(--navy); }
+.qb-top nav a.ext { flex: 0 0 auto; color: var(--blue); font-weight: 600; } .qb-top nav a.ext span { font-size: 11px; margin-left: 2px; }
+
+/* 見出し・文 */
+h1 { font-size: 21px; font-weight: 800; color: var(--ink); letter-spacing: .01em; margin: 2px 2px 6px; }
+h2 { font-size: 13px; font-weight: 700; color: var(--sub); letter-spacing: .06em; margin: 26px 4px 8px; padding-left: 0; border-left: 0; }
+.lead { font-size: 13px; color: var(--sub); line-height: 1.7; margin: 0 2px 14px; }
+.hint, .note { font-size: 12px; color: var(--sub); line-height: 1.65; }
+
+/* 箱 */
+.card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+.card.warn { background: #fff8ed; border-color: #f5d9a8; color: var(--warn); }
+
+/* 入れる所 */
+label.f, .card > label, .row label { font-size: 12px; font-weight: 600; color: var(--sub); margin: 12px 0 5px; }
+input[type=text], input:not([type]), select, textarea { background: #fff; border: 1px solid #d3dae3; border-radius: 10px; padding: 11px 12px; font-size: 16px; color: var(--ink); transition: border-color .12s, box-shadow .12s; -webkit-appearance: none; appearance: none; }
+select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23667085' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; }
+input[type=text]:focus, input:not([type]):focus, select:focus, textarea:focus { outline: none; border-color: var(--navy2); box-shadow: 0 0 0 3px rgba(43,79,128,.16); }
+input::placeholder, textarea::placeholder { color: #a3adba; }
+input[type=checkbox] { accent-color: var(--navy); }
+.chk { font-size: 14px; color: var(--ink); line-height: 1.5; }
+
+/* ボタン */
+button { border-radius: 10px; border: 1px solid #d3dae3; background: #fff; color: var(--navy); font-weight: 700; font-size: 15px; padding: 11px 14px; cursor: pointer; transition: background .12s, transform .05s, box-shadow .12s; -webkit-tap-highlight-color: transparent; }
+button:active { transform: translateY(1px); }
+button.main, a.open { background: var(--navy); border-color: var(--navy); color: #fff; border-radius: 12px; font-size: 17px; padding: 14px; box-shadow: 0 2px 6px rgba(31,58,95,.25); }
+button.main:active { background: #18304f; }
+button:disabled { opacity: .45; box-shadow: none; cursor: default; }
+button.del, .line .del { border-color: transparent; background: transparent; color: var(--ng); font-weight: 600; padding: 6px 8px; }
+button.mv { border-color: var(--line); color: var(--sub); font-weight: 600; }
+button.bg, #ymOpen, #add, #addItem { background: var(--tint) !important; border-color: transparent !important; color: var(--blue) !important; font-weight: 700; }
+#ymOpen { padding: 13px; border-radius: 12px; }
+
+/* 項目の行 */
+.line .no, .item .no { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; background: var(--tint); color: var(--navy); font-size: 13px; font-weight: 800; }
+.amt { font-size: 17px; font-weight: 800; color: var(--ink); margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.amt small { font-size: 12px; font-weight: 400; color: var(--sub); }
+.from { font-size: 12px; color: var(--ok); } .from.chk2 { color: var(--warn); }
+.cand .t { font-size: 12px; font-weight: 600; color: var(--sub); }
+.cand button { border: 1px solid var(--line); border-left: 4px solid #e0a13a; border-radius: 10px; background: #fff; padding: 9px 11px; font-weight: 400; color: var(--ink); }
+.cand button.hi { border-left-color: var(--ok); }
+.cand button span.p, .smRow .p { color: var(--ok); font-weight: 800; }
+.smRow { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-weight: 400; color: var(--ink); box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+
+/* 計算の結果 */
+table.res td { padding: 9px 6px; border-bottom: 1px solid var(--line); }
+table.res tr.big td { background: #ecf7f1; font-size: 16px; } table.res tr.big td:first-child { border-radius: 10px 0 0 10px; } table.res tr.big td:last-child { border-radius: 0 10px 10px 0; }
+table.res tr.red td { background: #fdf1f0; font-size: 16px; } table.res tr.red td:first-child { border-radius: 10px 0 0 10px; } table.res tr.red td:last-child { border-radius: 0 10px 10px 0; }
+table.res small { color: var(--sub); }
+.warn { color: var(--warn); }
+
+/* 下に固定の帯 */
+.bar { background: rgba(255,255,255,.94); -webkit-backdrop-filter: saturate(160%) blur(12px); backdrop-filter: saturate(160%) blur(12px); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(16,24,40,.07); padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
+.tot { font-size: 12px; color: var(--sub); margin-bottom: 6px; }
+.tot b { font-size: 21px; font-weight: 800; color: var(--ok); letter-spacing: .01em; } .tot b.r { font-size: 17px; color: var(--ng); }
+#total { color: var(--ng); }
+
+/* 全画面の小窓 */
+#ymPanel, #bgPanel, #smPanel { background: var(--bg); }
+#ymPanel h1, #bgPanel h1, #smPanel h1 { margin-top: 6px; }
+.ymKubun, #bg .sub { background: var(--tint); color: var(--navy); border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; }
+table.bgT tr.big td { background: #ecf7f1; }
+
+/* 一覧（つくった書類）・設定 */
+.tabs { background: #e9edf3; border-radius: 12px; padding: 4px; gap: 4px; }
+.tabs button { border: 0; background: transparent; color: var(--sub); font-size: 14px; padding: 9px 6px; border-radius: 9px; }
+.tabs button.on { background: #fff; color: var(--navy); box-shadow: 0 1px 3px rgba(16,24,40,.12); }
+.doc .ttl { font-size: 16px; font-weight: 800; } .doc .amt { border-top: 0; padding-top: 0; margin: 6px 0; color: var(--ok); }
+.doc .top { font-size: 12px; color: var(--sub); } .doc .sub { font-size: 13px; color: var(--sub); } .tag { border-radius: 999px; padding: 2px 9px; font-size: 11px; }
+.sum { background: var(--tint); border-radius: 12px; padding: 12px 14px; color: var(--ink); }
+details.ans { border-top: 1px solid var(--line); } details.ans summary, details summary { color: var(--blue); font-weight: 700; cursor: pointer; }
+.bgRow { border-bottom: 1px solid var(--line); }
+.dirty { color: var(--warn); }
+.msg.ok, #msg.ok { color: var(--ok); }
+
+/* 下のリンク（上のメニューがあるので、控えめに） */
+.links { font-size: 13px; margin: 26px 4px 8px; line-height: 2.1; } .links a { color: var(--blue); text-decoration: none; }
+
+/* 合言葉の入口 */
+#gate { padding-top: 6vh; }
+#gate h1 { text-align: center; font-size: 22px; margin-bottom: 14px; }
+#gate .card { padding: 22px 18px; border-radius: 18px; box-shadow: 0 8px 28px rgba(16,24,40,.08); }
+#gate label { font-size: 13px !important; }
+#gatePass { font-size: 18px !important; padding: 13px 14px !important; letter-spacing: .08em; }
+#gateGo { margin-top: 14px !important; }
+
+@media (min-width: 700px) { .qb-in { padding-top: 12px; } h1 { font-size: 23px; } }
+</style></head>
+<body><header class="qb-top"><div class="qb-in"><div class="qb-brand"><i></i>塗装の仕事</div><nav><a href="nyusatsu.html" class="on">入札</a><a href="./">積算</a><a href="mitsumori.html">見積</a><a href="rireki.html">書類</a><a href="settei.html">設定</a></nav></div></header>
+<div class="wrap" id="gate">
+  <h1>入札</h1>
+  <div class="card">
+    <label class="f">合言葉</label>
+    <input type="text" id="gatePass" autocomplete="off" autocapitalize="off" style="-webkit-text-security:disc;">
+    <button id="gateGo" class="main" type="button" style="margin-top:12px;">開く</button>
+    <div id="gateMsg" class="msg ng"></div>
+  </div>
+</div>
+
+<div class="wrap" id="form" style="display:none;">
+  <h1>入札</h1>
+  <p class="lead">大阪府の入札の見回りで見つけた案件です。スプレッドシートの一覧と同じ中身が、1時間ごとに入れ替わります。「積算する」を押すと、工事名と案件番号が入った積算のページが開きます。<br><span id="synced"></span></p>
+  <label class="opt"><input type="checkbox" id="all"> 見送り・対象外・締切がすぎた案件も出す</label>
+  <div id="list"></div>
+  <div class="links"><a id="gateOut" href="#">合言葉を入れ直す</a></div>
+</div>
+
+<script>
+var SUPA_URL = "https://uniutujwbmwijizjdoyp.supabase.co", SUPA_KEY = "sb_publishable_T8oC_65bBzsHNoj1dBHP-Q_3wkv-zoi", PASSKEY = 'sekisan-pass-v1', PASSBOX = localStorage, apiPass = '';
+var $ = function (id) { return document.getElementById(id); };
+var esc = function (s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+function rpc(fn, args) {
+  var body = { p_pass: apiPass }; for (var k in (args || {})) body[k] = args[k];
+  return fetch(SUPA_URL.replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY }, body: JSON.stringify(body) })
+    .then(function (r) { return r.text().then(function (t) { return { ok: r.ok, status: r.status, text: t }; }); }, function () { throw new Error('つながりませんでした。電波を確かめて、もう一度ためしてください。'); })
+    .then(function (x) {
+      var j = null; try { j = x.text === '' ? null : JSON.parse(x.text); } catch (e) { j = null; }
+      if (x.ok && j && j.qb_error) {
+        var e1 = new Error(j.qb_error === 'badpass' ? '合言葉がちがいます。' : j.qb_error === 'locked' ? '合言葉を何度もまちがえたので、しばらく開けません。15分ほど待ってから、もう一度ためしてください。' : '合言葉がまだ決まっていません。');
+        e1.badPass = j.qb_error === 'badpass'; throw e1;
+      }
+      if (x.ok) return j;
+      throw new Error(j && j.message ? j.message : '保存先につながりませんでした（' + x.status + '）。');
+    });
+}
+
+
+var rows = [];
+function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function daysLeft(key) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key || ''); if (!m) return null;
+  var t = new Date(); t.setHours(0, 0, 0, 0);
+  return Math.round((new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - t) / 86400000);
+}
+function draw() {
+  var all = $('all').checked, shown = 0;
+  var html = rows.map(function (r) {
+    var left = daysLeft(r.shimekiri), over = left !== null && left < 0;
+    var off = r.taiou === '見送り' || /対象外/.test(r.status || '') || over;
+    if (off && !all) return '';
+    shown++;
+    var st = r.status || '', cls = /対象外/.test(st) ? 'ng' : /まだ|不明/.test(st) ? 'wait' : 'ok';
+    var no = String(r.no || '').replace(/\D/g, '');
+    var dl = r.shimekiri ? esc(r.shimekiri.replace(/^(\d{4})-(\d{2})-(\d{2})$/, function (a, y, mo, d) { return Number(mo) + '月' + Number(d) + '日'; })) : '—';
+    var leftText = left === null ? '' : over ? '（すぎました）' : left === 0 ? '（今日まで）' : '（あと' + left + '日）';
+    return '<div class="card job' + (off ? ' off' : '') + '"><div class="tags">' +
+      (st ? '<span class="tag ' + cls + '">' + esc(st) + '</span>' : '') +
+      (r.taiou ? '<span class="tag' + (r.taiou === '見送り' ? ' ng' : '') + '">' + esc(r.taiou) + '</span>' : '') +
+      (left !== null && !over && left <= 2 ? '<span class="tag hot">締切まぢか</span>' : '') + '</div>' +
+      '<div class="name">' + esc(r.name) + '</div>' +
+      '<div class="meta">' + [r.gyoshu, r.office, r.place, r.method, r.grade ? '等級 ' + r.grade : ''].filter(function (x) { return x; }).map(esc).join('　／　') + '<br>案件番号 ' + esc(no) + '</div>' +
+      '<div class="kv"><span>申請締切 <b>' + dl + '</b>' + esc(leftText) + '</span><span>予定価格（税抜） <b>' + (r.price ? esc(r.price) + '円' : 'まだ出ていません') + '</b></span></div>' +
+      (r.memo ? '<div class="meta">メモ：' + esc(r.memo) + '</div>' : '') +
+      '<div class="btns"><a class="go" href="./?no=' + encodeURIComponent(no) + '">積算する</a><a href="osaka.html?no=' + encodeURIComponent(no) + '" target="_blank" rel="noopener">大阪府のページ</a></div></div>';
+  }).join('');
+  $('list').innerHTML = html || '<div class="card">' + (rows.length ? '今、対象の案件はありません。（上のチェックを入れると、見送りや締切すぎの案件も出ます）' : 'まだ一覧が届いていません。スプレッドシートの次の見回り（1時間ごと）で届きます。') + '</div>';
+}
+function fill(d) {
+  rows = (d && d.rows) || [];
+  var t = d && d.synced_at ? new Date(d.synced_at.replace(' ', 'T')) : null;
+  $('synced').textContent = t && !isNaN(t) ? '最後に届いた時刻：' + (t.getMonth() + 1) + '月' + t.getDate() + '日 ' + t.getHours() + ':' + ('0' + t.getMinutes()).slice(-2) + '（全部で' + rows.length + '件）' : '';
+  draw();
+}
+$('all').addEventListener('change', draw);
+$('gateOut').addEventListener('click', function (e) { e.preventDefault(); try { PASSBOX.removeItem(PASSKEY); } catch (err) {} location.reload(); });
+
+(function () {
+  var started = false, turn = 0;
+  function openGate(pass, quiet) {
+    var mine = ++turn;
+    apiPass = pass; $('gateGo').disabled = true; $('gateMsg').className = 'msg ok'; $('gateMsg').style.color = '#5f6368'; $('gateMsg').textContent = '開いています…';
+    rpc('qb_jobs_list').then(function (d) {
+      if (started) return; started = true;
+      try { PASSBOX.setItem(PASSKEY, pass); } catch (e) {}
+      $('gate').style.display = 'none'; $('form').style.display = 'block';
+      fill(d);
+    }).catch(function (e) {
+      if (started || mine !== turn) return;
+      $('gateGo').disabled = false; $('gateMsg').style.color = '#c5221f';
+      if (e.badPass) { try { PASSBOX.removeItem(PASSKEY); } catch (err) {} }
+      $('gateMsg').textContent = quiet && e.badPass ? '合言葉を入れてください。' : String(e.message || e);
+    });
+  }
+  $('gateGo').addEventListener('click', function () { var p = $('gatePass').value.trim(); if (!p) { $('gateMsg').textContent = '合言葉を入れてください。'; return; } openGate(p, false); });
+  $('gatePass').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('gateGo').click(); });
+  var saved = ''; try { saved = PASSBOX.getItem(PASSKEY) || ''; } catch (e) {}
+  if (saved) openGate(saved, true);
+})();
+</script>
+<script>
+(function () {
+  var tries = 0, done = false;
+  function pass() { try { return localStorage.getItem('sekisan-pass-v1') || sessionStorage.getItem('sekisan-pass-v1') || ''; } catch (e) { return ''; } }
+  function tick() {
+    if (done || ++tries > 200) return;
+    var p = pass();
+    if (!p || typeof SUPA_URL === 'undefined') { setTimeout(tick, 1500); return; }
+    done = true;
+    fetch(SUPA_URL.replace(/\/+$/, '') + '/rest/v1/rpc/qb_links', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY }, body: JSON.stringify({ p_pass: p }) })
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (!j || j.qb_error) { done = false; setTimeout(tick, 4000); return; }
+        if (!j.sheet_url || !/^https:\/\/docs\.google\.com\//.test(j.sheet_url)) return;
+        var nav = document.querySelector('.qb-top nav'); if (!nav || nav.querySelector('.ext')) return;
+        var a = document.createElement('a'); a.className = 'ext'; a.target = '_blank'; a.rel = 'noopener'; a.href = j.sheet_url; a.textContent = 'シート↗';
+        nav.appendChild(a);
+      }).catch(function () { done = false; setTimeout(tick, 6000); });
+  }
+  setTimeout(tick, 800);
+})();
+</script></body>
+</html>
