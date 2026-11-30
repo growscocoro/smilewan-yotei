@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>通院状況チェッカー</title>
+<style>
+:root{
+  --bg:#f6f7f9; --card:#fff; --ink:#1d2430; --sub:#5d6878; --line:#dfe3ea; --accent:#2563eb;
+  --s0:#16803c; --s0b:#e6f4ea; --s1:#a16207; --s1b:#fef3c7; --s2:#c2410c; --s2b:#ffedd5;
+  --s3:#b91c1c; --s3b:#fee2e2; --s4:#4b5563; --s4b:#e5e7eb;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;font-size:15px;line-height:1.6}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+h1{font-size:20px;margin:0}
+header .sub{color:var(--sub);font-size:13px}
+main{max-width:1200px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+#drop{border:2px dashed #9aa7bb;border-radius:10px;padding:26px 16px;text-align:center;background:#fbfcfe;cursor:pointer}
+#drop.over{background:#e8f0fe;border-color:var(--accent)}
+#drop b{font-size:17px}
+button,.btn{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;cursor:pointer}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button:hover{filter:brightness(.97)}
+input[type=date],input[type=search]{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.msg{margin-top:10px;font-size:14px}
+.msg.err{color:var(--s3);font-weight:600}
+.msg.ok{color:var(--s0)}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+td:first-child,td:nth-child(4){white-space:nowrap}
+th{background:#f1f4f8;font-size:13px;white-space:nowrap;position:sticky;top:0}
+td.n,th.n{text-align:right;white-space:nowrap}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border-radius:999px;padding:5px 12px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:14px}
+.chip.off{opacity:.4}
+.st{display:inline-block;border-radius:6px;padding:1px 9px;font-weight:600;font-size:13px;white-space:nowrap}
+.st0{color:var(--s0);background:var(--s0b)} .st1{color:var(--s1);background:var(--s1b)}
+.st2{color:var(--s2);background:var(--s2b)} .st3{color:var(--s3);background:var(--s3b)}
+.st4{color:var(--s4);background:var(--s4b)}
+.memo{color:var(--sub);font-size:13px;max-width:260px}
+.small{color:var(--sub);font-size:13px}
+.hide{display:none}
+.scroll{overflow:auto;max-height:70vh}
+h2{font-size:16px;margin:0 0 10px}
+@media print{
+  header .row,#loadCard,.tabs,.tools,.noprint{display:none!important}
+  body{background:#fff;font-size:11px} .card{border:0;padding:0} .scroll{max-height:none;overflow:visible}
+  th{position:static}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>通院状況チェッカー</h1>
+  <span class="sub">cocoRo+クリニック　プログレ／ビギンズ　2週間おき通院が基準</span>
+</header>
+<main>
+
+<div class="card" id="loadCard">
+  <div id="drop">
+    <b>デジカルの「カルテ集計」ファイルを、ここに入れてください</b><br>
+    <span class="small">ここへドラッグするか、押して選びます（CSV・Excelどちらでも。何個かまとめても大丈夫）</span>
+    <input type="file" id="file" accept=".csv,.xlsx" multiple class="hide">
+  </div>
+  <div class="msg" id="msg"></div>
+  <div class="small" style="margin-top:8px">ファイルの中身はこのパソコンの中だけで計算します。どこにも送らず、保存もしません（閉じると消えます）。</div>
+</div>
+
+<div id="result" class="hide">
+  <div class="card">
+    <div class="row">
+      <label>基準日 <input type="date" id="base"></label>
+      <button id="today">今日にする</button>
+      <span class="small" id="range"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>区分別の人数</h2>
+    <div class="scroll"><table id="sum"></table></div>
+    <div class="small" style="margin-top:8px">
+      判定：予定どおり 0〜17日／少し遅れ 18〜24日／1回飛ばし 25〜35日／中断の疑い 36〜60日／中断 61日〜（最後に来た日から基準日までの日数）
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="tabs" id="tabs"></div>
+    <div class="row tools" style="margin-bottom:12px">
+      <div class="chips" id="chips"></div>
+      <input type="search" id="q" placeholder="氏名・患者番号でさがす">
+      <button id="csv">この一覧をCSVで保存</button>
+      <button id="print">印刷</button>
+    </div>
+    <div class="small" id="count" style="margin-bottom:6px"></div>
+    <div class="scroll"><table id="list"></table></div>
+    <div class="small" style="margin-top:8px">連絡順：少し遅れ → 1回飛ばし → 中断の疑い → 中断 → 予定どおり（同じ状況の中は、あいた日数が短い順＝戻りやすい順）</div>
+  </div>
+
+  <div class="card">
+    <h2>月別の来院（実人数）</h2>
+    <div class="scroll"><table id="month"></table></div>
+    <div class="small" style="margin-top:8px">実人数＝その月に1回以上来た人の数。基準日の月は途中までの集計です。</div>
+  </div>
+
+  <div class="card small" id="note"></div>
+</div>
+</main>
+
+<script>
+/* ===== 計算（画面と切り離した部分） ===== */
+const STATUS = ['予定どおり','少し遅れ','1回飛ばし','中断の疑い','中断'];
+const ORDER  = [1,2,3,4,0];            // 連絡順
+const LIMITS = [17,24,35,60];          // 各状況の「まで」
+const KUBUN  = ['プログレ','ビギンズ'];
+
+function statusOf(days){ for(let i=0;i<LIMITS.length;i++) if(days<=LIMITS[i]) return i; return 4; }
+function kubunOf(memo){ memo = memo||''; return memo.includes('プログレ') ? 'プログレ' : memo.includes('ビギンズ') ? 'ビギンズ' : ''; }
+
+/* 日付 → 通し日数（1970/1/1=0）。読めなければ null */
+function toDay(v){
+  if(v==null) return null;
+  let s = String(v).trim();
+  if(!s) return null;
+  s = s.replace(/[０-９]/g, c=>String.fromCharCode(c.charCodeAt(0)-65248));
+  let m = s.match(/^(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})/);
+  if(m){ const t = Date.UTC(+m[1], +m[2]-1, +m[3]); return isNaN(t) ? null : Math.round(t/864e5); }
+  if(/^\d+(\.\d+)?$/.test(s)){ const n = Math.floor(parseFloat(s)); if(n>20000 && n<80000) return n-25569; }  // Excelの通し番号
+  return null;
+}
+function dayStr(d){ const t=new Date(d*864e5); return t.getUTCFullYear()+'/'+String(t.getUTCMonth()+1).padStart(2,'0')+'/'+String(t.getUTCDate()).padStart(2,'0'); }
+function dayIso(d){ return dayStr(d).replace(/\//g,'-'); }
+function todayDay(){ const n=new Date(); return Math.round(Date.UTC(n.getFullYear(),n.getMonth(),n.getDate())/864e5); }
+
+/* 表（1行目が見出し）→ 来院の行。必要な見出しが無ければエラー文を返す */
+function toVisits(table){
+  if(!table.length) return {error:'中身が空です。'};
+  const head = table[0].map(h=>String(h||'').replace(/^﻿/,'').trim());
+  const col = name => head.indexOf(name);
+  const need = {date:'日付', no:'患者番号', name:'患者氏名', memo:'患者メモ'};
+  const idx = {}; const miss = [];
+  for(const k in need){ idx[k]=col(need[k]); if(idx[k]<0) miss.push(need[k]); }
+  if(miss.length) return {error:'見出しに「'+miss.join('」「')+'」がありません。デジカルの「カルテ集計」のファイルか確認してください。'};
+  idx.id=col('カルテID'); idx.kind=col('初診・再診'); idx.dept=col('診療科'); idx.ins=col('保険種別');
+  const visits=[]; let bad=0;
+  for(let i=1;i<table.length;i++){
+    const r=table[i]; if(!r || r.every(c=>String(c==null?'':c).trim()==='')) continue;
+    const g = k => idx[k]>=0 ? String(r[idx[k]]==null?'':r[idx[k]]).trim() : '';
+    const day = toDay(g('date')); const no = g('no');
+    if(day==null || !no){ bad++; continue; }
+    visits.push({day, no, name:g('name'), memo:g('memo'), id:g('id'), kind:g('kind'), dept:g('dept'), ins:g('ins')});
+  }
+  return {visits, bad};
+}
+
+/* 来院の行 → 患者別の状況・集計 */
+function analyze(allVisits, base){
+  const seen = new Set(); const visits=[]; let dup=0;
+  for(const v of allVisits){
+    const key = v.id ? 'id:'+v.id : v.day+'|'+v.no+'|'+v.kind+'|'+v.dept;
+    if(seen.has(key)){ dup++; continue; } seen.add(key); visits.push(v);
+  }
+  visits.sort((a,b)=>a.day-b.day);
+  const minDay = visits.length ? visits[0].day : null, maxDay = visits.length ? visits[visits.length-1].day : null;
+
+  // 区分は、その人のメモのうち一番新しい記載で決める
+  const byNo = new Map();
+  for(const v of visits){ if(!byNo.has(v.no)) byNo.set(v.no, []); byNo.get(v.no).push(v); }
+  const patients=[]; let noKubun=0, future=0;
+  const kubunByNo = new Map();
+  for(const [no, vs] of byNo){
+    let kubun='', memo='';
+    for(const v of vs){ const k=kubunOf(v.memo); if(k) kubun=k; if(v.memo) memo=v.memo; }
+    if(!kubun){ noKubun++; continue; }
+    kubunByNo.set(no, kubun);
+    const past = vs.filter(v=>v.day<=base);
+    if(!past.length){ future++; continue; }
+    const days = [...new Set(past.map(v=>v.day))];
+    const first=days[0], last=days[days.length-1];
+    const elapsed = base-last;
+    const lastV = past[past.length-1];
+    patients.push({
+      kubun, no, name:lastV.name, first, last, elapsed, count:days.length,
+      avg: days.length>1 ? Math.round((last-first)/(days.length-1)) : null,
+      ins:lastV.ins, houkan: memo.includes('訪看'), dept:lastV.dept, memo, st:statusOf(elapsed)
+    });
+  }
+  patients.sort((a,b)=> ORDER.indexOf(a.st)-ORDER.indexOf(b.st) || a.elapsed-b.elapsed || (parseInt(a.no)||0)-(parseInt(b.no)||0));
+  const rank = {}; for(const p of patients){ rank[p.kubun]=(rank[p.kubun]||0)+1; p.rank=rank[p.kubun]; }
+
+  const summary = {};
+  for(const k of KUBUN){
+    const ps = patients.filter(p=>p.kubun===k);
+    summary[k] = {total:ps.length, st:STATUS.map((_,i)=>ps.filter(p=>p.st===i).length),
+                  houkan:ps.filter(p=>p.houkan).length, avgCount: ps.length ? ps.reduce((s,p)=>s+p.count,0)/ps.length : 0};
+  }
+  // 月別の実人数
+  const months = new Map();
+  for(const v of visits){
+    const k = kubunByNo.get(v.no); if(!k || v.day>base) continue;
+    const ym = dayStr(v.day).slice(0,7);
+    if(!months.has(ym)) months.set(ym, {プログレ:new Set(), ビギンズ:new Set(), 初プログレ:new Set(), 初ビギンズ:new Set()});
+    const m = months.get(ym); m[k].add(v.no); if(v.kind==='初診') m['初'+k].add(v.no);
+  }
+  const monthly = [...months.keys()].sort().map(ym=>{ const m=months.get(ym);
+    return {ym, プログレ:m.プログレ.size, ビギンズ:m.ビギンズ.size, 初プログレ:m.初プログレ.size, 初ビギンズ:m.初ビギンズ.size}; });
+  return {patients, summary, monthly, minDay, maxDay, dup, noKubun, future, rows:visits.length};
+}
+
+/* CSV の文字 → 表 */
+function parseCsv(text){
+  const rows=[]; let row=[], cur='', q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=c; }
+    else if(c==='"') q=true;
+    else if(c===','){ row.push(cur); cur=''; }
+    else if(c==='\n'){ row.push(cur); rows.push(row); row=[]; cur=''; }
+    else if(c!=='\r') cur+=c;
+  }
+  if(cur!=='' || row.length){ row.push(cur); rows.push(row); }
+  return rows;
+}
+if(typeof module!=='undefined') module.exports={toVisits,analyze,parseCsv,toDay,dayStr,STATUS};
+</script>
+
+<script>
+/* ===== 画面 ===== */
+const $ = id => document.getElementById(id);
+let visits = [], result = null, tab = 'プログレ', shown = new Set([0,1,2,3,4]), fileNames = [];
+
+function decodeText(buf){
+  try{ return new TextDecoder('utf-8',{fatal:true}).decode(buf); }
+  catch(e){ return new TextDecoder('shift_jis').decode(buf); }
+}
+
+/* Excel(.xlsx) の1枚目のシート → 表（外部の部品なしで読む） */
+async function readXlsx(buf){
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  let eocd=-1; for(let i=u8.length-22;i>=0;i--){ if(dv.getUint32(i,true)===0x06054b50){ eocd=i; break; } }
+  if(eocd<0) throw new Error('Excelファイルとして読めませんでした。');
+  const n = dv.getUint16(eocd+10,true); let p = dv.getUint32(eocd+16,true);
+  const files = {};
+  for(let i=0;i<n;i++){
+    const method=dv.getUint16(p+10,true), csize=dv.getUint32(p+20,true), nl=dv.getUint16(p+28,true), el=dv.getUint16(p+30,true), cl=dv.getUint16(p+32,true), off=dv.getUint32(p+42,true);
+    const name = new TextDecoder().decode(u8.subarray(p+46,p+46+nl));
+    files[name]={method,csize,off}; p += 46+nl+el+cl;
+  }
+  async function get(name){
+    const f=files[name]; if(!f) return null;
+    const nl=dv.getUint16(f.off+26,true), el=dv.getUint16(f.off+28,true);
+    const data=u8.subarray(f.off+30+nl+el, f.off+30+nl+el+f.csize);
+    if(f.method===0) return new TextDecoder().decode(data);
+    const ds = new DecompressionStream('deflate-raw');
+    const out = await new Response(new Blob([data]).stream().pipeThrough(ds)).arrayBuffer();
+    return new TextDecoder().decode(out);
+  }
+  const xml = s => new DOMParser().parseFromString(s,'application/xml');
+  const ss=[]; const sst = await get('xl/sharedStrings.xml');
+  if(sst) for(const si of xml(sst).getElementsByTagName('si')){
+    let t=''; for(const e of si.getElementsByTagName('t')){ if(e.parentNode.nodeName!=='rPh') t+=e.textContent; } ss.push(t);
+  }
+  const sheetName = Object.keys(files).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a,b)=>parseInt(a.match(/\d+/)[0])-parseInt(b.match(/\d+/)[0]))[0];
+  if(!sheetName) throw new Error('Excelの中にシートが見つかりません。');
+  const doc = xml(await get(sheetName)); const table=[];
+  for(const r of doc.getElementsByTagName('row')){
+    const row=[];
+    for(const c of r.getElementsByTagName('c')){
+      const ref=c.getAttribute('r')||''; const letters=(ref.match(/[A-Z]+/)||['A'])[0];
+      let ci=0; for(const ch of letters) ci=ci*26+ch.charCodeAt(0)-64;
+      const t=c.getAttribute('t'); const v=c.getElementsByTagName('v')[0];
+      let val='';
+      if(t==='inlineStr') val=[...c.getElementsByTagName('t')].map(e=>e.textContent).join('');
+      else if(v) val = t==='s' ? (ss[+v.textContent]||'') : v.textContent;
+      row[ci-1]=val;
+    }
+    for(let i=0;i<row.length;i++) if(row[i]===undefined) row[i]='';
+    table.push(row);
+  }
+  return table;
+}
+
+async function loadFiles(list){
+  const msg=$('msg'); msg.className='msg'; msg.textContent='読み込み中…';
+  const all=[]; const names=[]; const errs=[]; let bad=0;
+  for(const f of list){
+    try{
+      const buf = await f.arrayBuffer();
+      const table = /\.xlsx$/i.test(f.name) ? await readXlsx(buf) : parseCsv(decodeText(buf));
+      const r = toVisits(table);
+      if(r.error){ errs.push('「'+f.name+'」：'+r.error); continue; }
+      all.push(...r.visits); bad+=r.bad; names.push(f.name);
+    }catch(e){ errs.push('「'+f.name+'」：読めませんでした（'+e.message+'）'); }
+  }
+  if(!all.length){
+    msg.className='msg err';
+    msg.textContent = errs.length ? errs.join('　') : '来院のデータが1件もありませんでした。';
+    return;
+  }
+  visits = all; fileNames = names;
+  msg.className = errs.length ? 'msg err' : 'msg ok';
+  msg.textContent = '読み込みました：'+names.join('、')+'（'+all.length+'行）' + (bad? '　※日付か患者番号が読めない行が'+bad+'行あり、とばしました。':'') + (errs.length? '　読めなかったファイル → '+errs.join('　'):'');
+  $('result').classList.remove('hide');
+  render();
+}
+
+function el(tag, text, cls){ const e=document.createElement(tag); if(text!=null) e.textContent=text; if(cls) e.className=cls; return e; }
+function tr(cells, tag){ const r=document.createElement('tr'); for(const c of cells){ const d=el(tag||'td', c.t!==undefined?c.t:c, c.c); if(c.node) d.appendChild(c.node); r.appendChild(d);} return r; }
+
+function render(){
+  const base = toDay($('base').value) ?? todayDay();
+  result = analyze(visits, base);
+  const R = result;
+  $('range').textContent = 'データの期間：'+dayStr(R.minDay)+' 〜 '+dayStr(R.maxDay) + (base-R.maxDay>7 ? '　⚠ いちばん新しい来院が基準日の'+(base-R.maxDay)+'日前です。新しいファイルを入れ忘れていませんか？':'');
+  $('range').style.color = base-R.maxDay>7 ? 'var(--s3)' : '';
+
+  // 集計
+  const sum=$('sum'); sum.replaceChildren();
+  sum.appendChild(tr(['区分',{t:'人数',c:'n'},...STATUS.map(s=>({t:s,c:'n'})),{t:'訪看あり',c:'n'},{t:'平均通院回数',c:'n'},{t:'中断＋疑いの割合',c:'n'}],'th'));
+  const tot={total:0,st:[0,0,0,0,0],houkan:0,cnt:0};
+  const line=(name,s,avg)=>tr([name,{t:s.total,c:'n'},...s.st.map(x=>({t:x,c:'n'})),{t:s.houkan,c:'n'},{t:s.total?avg.toFixed(1):'—',c:'n'},{t:s.total?Math.round((s.st[3]+s.st[4])/s.total*100)+'%':'—',c:'n'}]);
+  for(const k of KUBUN){ const s=R.summary[k]; sum.appendChild(line(k,s,s.avgCount)); tot.total+=s.total; tot.houkan+=s.houkan; tot.cnt+=s.avgCount*s.total; s.st.forEach((x,i)=>tot.st[i]+=x); }
+  const t=line('合計',tot,tot.total?tot.cnt/tot.total:0); t.style.fontWeight='700'; sum.appendChild(t);
+
+  // タブ
+  const tabs=$('tabs'); tabs.replaceChildren();
+  for(const k of KUBUN){ const b=el('button', k+'（'+R.summary[k].total+'人）', k===tab?'on':''); b.onclick=()=>{tab=k;render();}; tabs.appendChild(b); }
+  // 状況の絞り込み
+  const chips=$('chips'); chips.replaceChildren();
+  ORDER.forEach(i=>{ const c=el('span', STATUS[i]+' '+R.summary[tab].st[i], 'chip st'+i+(shown.has(i)?'':' off')); c.onclick=()=>{ shown.has(i)?shown.delete(i):shown.add(i); render(); }; chips.appendChild(c); });
+
+  // 一覧
+  const q=$('q').value.trim().replace(/\s+/g,'');
+  const rows = R.patients.filter(p=>p.kubun===tab && shown.has(p.st) && (!q || (p.name.replace(/\s+/g,'')+' '+p.no).includes(q)));
+  const list=$('list'); list.replaceChildren();
+  list.appendChild(tr([{t:'連絡順',c:'n'},'状況',{t:'患者番号',c:'n'},'氏名','初回来院日','最終来院日',{t:'経過日数',c:'n'},{t:'通院回数',c:'n'},{t:'平均間隔',c:'n'},'保険種別','訪看','診療科','患者メモ'],'th'));
+  for(const p of rows){
+    list.appendChild(tr([{t:p.rank,c:'n'},{t:'',node:el('span',STATUS[p.st],'st st'+p.st)},{t:p.no,c:'n'},p.name,dayStr(p.first),dayStr(p.last),{t:p.elapsed+'日',c:'n'},{t:p.count,c:'n'},{t:p.avg==null?'—':p.avg+'日',c:'n'},p.ins,p.houkan?'あり':'',p.dept,{t:p.memo,c:'memo'}]));
+  }
+  $('count').textContent = tab+'：'+rows.length+'人を表示中';
+  list._rows = rows;
+
+  // 月別
+  const mo=$('month'); mo.replaceChildren();
+  mo.appendChild(tr(['月',{t:'プログレ',c:'n'},{t:'ビギンズ',c:'n'},{t:'うち初診（プログレ）',c:'n'},{t:'うち初診（ビギンズ）',c:'n'}],'th'));
+  for(const m of R.monthly) mo.appendChild(tr([m.ym.replace('/','年')+'月',{t:m.プログレ,c:'n'},{t:m.ビギンズ,c:'n'},{t:m.初プログレ,c:'n'},{t:m.初ビギンズ,c:'n'}]));
+
+  $('note').textContent = '読み込んだ来院 '+R.rows+'件'+(R.dup?'（同じカルテの重なり '+R.dup+'件はまとめました）':'')+
+    '。患者メモに「プログレ」「ビギンズ」の記載がない '+R.noKubun+'人は対象外です。'+(R.future?' 基準日より後にしか来院がない '+R.future+'人は表示していません。':'');
+}
+
+function saveCsv(){
+  const rows=$('list')._rows||[]; const base=$('base').value;
+  const head=['連絡順','状況','患者番号','氏名','初回来院日','最終来院日','経過日数','通院回数','平均間隔（日）','保険種別','訪看','診療科','患者メモ'];
+  const esc=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const lines=[head.map(esc).join(',')].concat(rows.map(p=>[p.rank,STATUS[p.st],p.no,p.name,dayStr(p.first),dayStr(p.last),p.elapsed,p.count,p.avg==null?'':p.avg,p.ins,p.houkan?'あり':'',p.dept,p.memo].map(esc).join(',')));
+  const blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='通院状況_'+tab+'_'+base+'.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
+$('base').value = dayIso(todayDay());
+$('base').onchange = ()=>{ if(visits.length) render(); };
+$('today').onclick = ()=>{ $('base').value=dayIso(todayDay()); if(visits.length) render(); };
+$('q').oninput = ()=>render();
+$('csv').onclick = saveCsv;
+$('print').onclick = ()=>window.print();
+const drop=$('drop');
+drop.onclick = ()=>$('file').click();
+$('file').onchange = e=>{ if(e.target.files.length) loadFiles([...e.target.files]); e.target.value=''; };
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',e=>{ if(e.dataTransfer.files.length) loadFiles([...e.dataTransfer.files]); });
+window.addEventListener('dragover',e=>e.preventDefault()); window.addEventListener('drop',e=>e.preventDefault());
+</script>
+</body>
+</html>
