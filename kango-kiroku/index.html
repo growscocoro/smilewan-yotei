@@ -86,6 +86,12 @@ td:last-child{width:1%}
 </style>
 </head>
 <body>
+<noscript><div style="padding:16px;background:#fff3cd;color:#000;font-size:16px">このページは JavaScript が切られていると使えません。ブラウザの設定で JavaScript を有効にしてください。</div></noscript>
+<div id="errbox" style="display:none;padding:16px;background:#fff3cd;color:#000;font-size:16px"></div>
+<script>
+/* うまく開けなかった時に、理由を画面に出す（古いブラウザでも動くように昔の書き方で書く） */
+window.onerror=function(m,f,l){var e=document.getElementById("errbox");if(e){e.style.display="block";e.innerHTML="このブラウザではツールをうまく開けませんでした。Chrome か Edge の新しい版で開いてください。<br>（係の人に伝える文字："+String(m).replace(/</g,"&lt;")+" / "+l+"行）";}};
+</script>
 <header>
   <h1>精神訪問看護 記録文作成ツール</h1>
   <small id="hint">言葉を探して追加し、「文章を作成する」。</small>
