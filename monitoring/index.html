@@ -1032,8 +1032,6 @@ function draftText(u){
   catOrder.forEach(cat=>{ const ss=paras[cat]; if(!ss||!ss.length) return; let lastC=''; body.push(ss.map((x,i)=>{ if(i===0) return x; let c=pick(rand,CONNECT); for(let k=0;k<4 && c===lastC;k++) c=pick(rand,CONNECT); lastC=c; return c+x; }).join('')); });
   if(!body.length && !paras['今後の方針']) body.push(pick(rand,SIT_BY_ID.keikaku_ok.p)+pick(rand,['心身状況・家族状況に大きな変化はありません。','心身の状態、ご家族の状況ともに大きな変化は見られません。']));
   if(inp.memo) body.push(inp.memo.trim());
-  // 文章の最初に利用者の名前を入れる(姓＋様)
-  { const sei=String(u.name||'').trim().split(/\s+/)[0]; if(sei && body.length) body[0]=`${sei}様への支援について、`+body[0]; }
   t+=body.join('\n');
   // 今後の方針（未選択なら現状維持）
   const plan=paras['今後の方針']||[pick(rand,SIT_BY_ID.genjo.p)];
@@ -1197,7 +1195,8 @@ async function buildXlsx(u){
     if(sz<11) c44.font={...(c44.font||{}), name:'ＭＳ Ｐゴシック', size:sz}; }
   // 説明欄
   let a57=String(ws.getCell('A57').value);
-  a57=a57.replace(/について[　 ]*様に/, `について　${u.contact||'　　　　　'}　様に`);
+  // 11/30 「○○様に説明しました」の○○は利用者本人の名前(それまでは報告先担当者を入れていて、未入力だと空欄になっていた)
+  a57=a57.replace(/について[　 ]*様に/, `について　${u.name||'　　　　　'}　様に`);
   if(monthData.explain){ const [,mm,dd]=monthData.explain.split('-').map(Number); a57=a57.replace(/説明日：[　 ]*月[　 ]*日/, `説明日：${mm}月${dd}日`); }
   a57=a57.replace(/説明者：[　 ]*$/, `説明者：${explainer}`);
   set('A57', a57);
