@@ -76,7 +76,22 @@
   table.bgT tr.sum td { font-weight: bold; } table.bgT tr.big td { background: #e6f4ea; font-size: 16px; font-weight: bold; }
   .links { font-size: 14px; margin: 18px 2px; line-height: 2; } .links a { color: #1a73e8; }
 </style>
-<style>
+<script>
+window.qbJobsList = function (pass) {
+  var U = "https://whqeqhgzzwbgyoogxlxt.supabase.co", K = "sb_publishable_jCaVR2yLoeDTzD1_F0C0tg_jBsdlRS0";
+  function call(fn, body) {
+    return fetch(U + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: K, Authorization: 'Bearer ' + K }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); });
+  }
+  return call('qb_jobs_list', { p_pass: pass }).then(function (j) {
+    if (j && j.qb_error === 'nopass') return call('qb_first', { p_pass: pass }).then(function () { return call('qb_jobs_list', { p_pass: pass }); });
+    return j;
+  }).then(function (j) {
+    if (!j || j.qb_error || !j.rows) throw new Error('入札の一覧を読めませんでした。');
+    return j;
+  });
+};
+</script><style>
 :root { color-scheme: light; --ink: #1b2430; --sub: #667085; --line: #e4e8ee; --navy: #1f3a5f; --navy2: #2b4f80; --tint: #eef3fb; --blue: #2563c9; --ok: #12805c; --warn: #b54708; --ng: #c5221f; --bg: #f4f6f9; }
 html { -webkit-text-size-adjust: 100%; }
 body { background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', Meiryo, sans-serif; line-height: 1.5; -webkit-font-smoothing: antialiased; }
@@ -1165,15 +1180,16 @@ function rpc(fn, args) {
 function apiCall(action) {
   var pick = (/[?&]no=(\d{1,20})/.exec(location.search) || ['', ''])[1];
   // 入札の一覧（スプレッドシートの見回りから届いた分）。取れなくても積算は使える。
-  var jobsP = rpc('qb_jobs_list').then(function (j) {
+  var jobsOf = function () { return window.qbJobsList(apiPass).then(function (j) {
     var today = new Date(); today.setHours(0, 0, 0, 0);
     return ((j && j.rows) || []).filter(function (r) {
       if (String(r.no) === pick) return true;
       var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(r.shimekiri || ''), over = m && new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) < today;
       return r.taiou !== '見送り' && !/対象外/.test(r.status || '') && !over;
     }).slice(0, 60).map(function (r) { return [String(r.no), String(r.name || '')]; });
-  }).catch(function () { return []; });
-  return Promise.all([rpc('qb_load'), jobsP]).then(function (both) {
+  }).catch(function () { return []; }); };
+  // 合言葉が通ってから一覧を取りに行く
+  return rpc('qb_load').then(function (d0) { return jobsOf().then(function (jobs) { return [d0, jobs]; }); }).then(function (both) {
     var d = both[0], jobs = both[1];
     var prices = {}, rl = '', ro = '';
     (d.bg || []).forEach(function (b) { if (b[1] === BG.RATE_LABOR) rl = b[3]; else if (b[1] === BG.RATE_OTHER) ro = b[3]; else if (b[3] !== null && b[3] !== '') prices[b[1]] = Number(b[3]); });
