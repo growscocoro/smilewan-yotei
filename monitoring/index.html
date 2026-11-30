@@ -142,7 +142,7 @@
   <div class="card">
     <h2>事業所設定</h2>
     <div class="row">
-      <div><label>報告事業所（自事業所名）</label><input type="text" id="s-office" placeholder="例：すまいるわん"></div>
+      <div><label>自事業所名（報告書の「訪問先事業所」の欄に出ます）</label><input type="text" id="s-office" placeholder="例：すまいるわん"></div>
       <div><label>サービス提供責任者（既定）</label><select id="s-sakuseki"></select></div>
       <div><label>説明者（既定）</label><select id="s-explainer"></select></div>
     </div>
@@ -159,7 +159,7 @@
   </div>
   <div class="card">
     <h2>報告先担当者名簿（<span class="lContact"></span>）</h2>
-    <p class="muted">ここに登録した名前が利用者マスタの「報告先担当者」の選択肢になります。選ぶと訪問先事業所も自動で入ります。</p>
+    <p class="muted">ここに登録した名前が利用者マスタの「報告先担当者」の選択肢になります。選ぶと報告先の事業所も自動で入ります。</p>
     <div class="row" style="align-items:flex-end;margin-bottom:8px">
       <div style="flex:1;min-width:160px"><label>担当者名</label><input type="text" id="ct-name" placeholder="例：山田 花子"></div>
       <div style="flex:1;min-width:200px"><label>事業所名（<span class="lOffice"></span>）</label><input type="text" id="ct-office" placeholder="例：相談支援センターさくら"></div>
@@ -180,7 +180,7 @@
     <div style="overflow:auto">
     <table id="u-table">
       <thead><tr>
-        <th>作成</th><th>利用者名</th><th>制度</th><th>区分・介護度</th><th>有効期間 開始</th><th>有効期間 終了</th><th>更新日</th><th>報告先担当者</th><th>訪問先事業所</th><th>サービス提供責任者</th><th>家族</th><th></th>
+        <th>作成</th><th>利用者名</th><th>制度</th><th>区分・介護度</th><th>有効期間 開始</th><th>有効期間 終了</th><th>更新日</th><th>報告先担当者</th><th>報告先の事業所</th><th>サービス提供責任者</th><th>家族</th><th></th>
       </tr></thead>
       <tbody></tbody>
     </table>
@@ -667,7 +667,7 @@ $('#u-file').addEventListener('change',async e=>{
     plan.push(pl);
   });
   if(withKubun && otherSeido>withKubun/2){ await notify(`この表の区分は、今開いている「${MODE_NAME[MODE]}」側のものではないようです（${withKubun}名中${otherSeido}名）。\n上の切替ボタンを直してから、もう一度取り込んでください。`); return; }
-  const found=[['区分・介護度',cKubun],['有効期間 開始',Math.max(cFrom,cRange)],['有効期間 終了',Math.max(cTo,cRange)],['報告先担当者',cContact],['訪問先事業所',cOffice],['家族',cFamily],['更新日',cKoshin]].filter(x=>x[1]>=0).map(x=>x[0]);
+  const found=[['区分・介護度',cKubun],['有効期間 開始',Math.max(cFrom,cRange)],['有効期間 終了',Math.max(cTo,cRange)],['報告先担当者',cContact],['報告先の事業所',cOffice],['家族',cFamily],['更新日',cKoshin]].filter(x=>x[1]>=0).map(x=>x[0]);
   let add=0, upd=0;
   const changes=plan.map(pl=>{ const u=users.find(x=>nameKey(x.name)===nameKey(pl.name));
     const set={}; if(pl.k && pl.k.seido===MODE_DEFAULT_SEIDO) set.kubun=pl.k.kubun; if(pl.from) set.validFrom=pl.from; if(pl.to) set.validTo=pl.to; if(pl.contact) set.contact=pl.contact; if(pl.office) set.contactOffice=pl.office; if(pl.family) set.family=pl.family; if(pl.koshin) set.koshin=pl.koshin;
@@ -1032,6 +1032,8 @@ function draftText(u){
   catOrder.forEach(cat=>{ const ss=paras[cat]; if(!ss||!ss.length) return; let lastC=''; body.push(ss.map((x,i)=>{ if(i===0) return x; let c=pick(rand,CONNECT); for(let k=0;k<4 && c===lastC;k++) c=pick(rand,CONNECT); lastC=c; return c+x; }).join('')); });
   if(!body.length && !paras['今後の方針']) body.push(pick(rand,SIT_BY_ID.keikaku_ok.p)+pick(rand,['心身状況・家族状況に大きな変化はありません。','心身の状態、ご家族の状況ともに大きな変化は見られません。']));
   if(inp.memo) body.push(inp.memo.trim());
+  // 文章の最初に利用者の名前を入れる(姓＋様)
+  { const sei=String(u.name||'').trim().split(/\s+/)[0]; if(sei && body.length) body[0]=`${sei}様への支援について、`+body[0]; }
   t+=body.join('\n');
   // 今後の方針（未選択なら現状維持）
   const plan=paras['今後の方針']||[pick(rand,SIT_BY_ID.genjo.p)];
@@ -1078,7 +1080,7 @@ function renderMonthly(){
       </div>
       <div class="grid" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)">
         <div><label>報告先担当者（${L.contact}）</label><input type="text" data-u="contact" list="contact-list" value="${esc(u.contact||'')}" placeholder="名前を入力（候補から選択も可）" autocomplete="off"></div>
-        <div><label>訪問先事業所（${L.office}）</label><input type="text" data-u="contactOffice" value="${esc(u.contactOffice||'')}" placeholder="報告先を選ぶと自動入力"></div>
+        <div><label>報告先の事業所（${L.office}・報告書の「報告事業所」の欄）</label><input type="text" data-u="contactOffice" value="${esc(u.contactOffice||'')}" placeholder="報告先を選ぶと自動入力"></div>
         <div><label>区分・介護度</label><select data-u="kubun">${(KUBUN[u.seido]||['']).concat((u.kubun&&!(KUBUN[u.seido]||[]).includes(u.kubun))?[u.kubun]:[]).map(k=>`<option value="${esc(k)}" ${k===(u.kubun||'')?'selected':''}>${k?esc(k):'（未設定）'}</option>`).join('')}</select></div>
         <div><label>有効期間 開始</label><input type="date" data-u="validFrom" value="${esc(u.validFrom||'')}"></div>
         <div><label>有効期間 終了</label><input type="date" data-u="validTo" value="${esc(u.validTo||'')}"></div>
@@ -1151,9 +1153,10 @@ async function buildXlsx(u){
   const explainer=inp.explainer||monthData.explainer||settings.explainer||'';
 
   set('G1', dateW || ws.getCell('G1').value);
-  set('C4', settings.office||'');
+  // 11/30 欄を入れ替え：原本の「報告事業所」＝報告先の事業所(相談支援事業所・居宅介護支援事業所)、「訪問先事業所」＝自事業所(すまいるわん)
+  set('C4', u.contactOffice||'');
   set('H4', (u.contact?u.contact+'　':'')+'様');
-  set('C6', u.contactOffice||'');
+  set('C6', settings.office||'');
   set('H6', sakuseki);
   set('C8', u.name);
   set('H8', dateW || ws.getCell('H8').value);
