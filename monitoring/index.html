@@ -100,6 +100,7 @@
 
 <!-- ================= 月次作成 ================= -->
 <section id="tab-monthly">
+  <div id="m-due" class="renew" hidden style="border-color:var(--danger)"></div>
   <div class="card">
     <h2>1. 対象月と日付</h2>
     <div class="row">
@@ -743,7 +744,32 @@ function loadMonth(m){
   }
   monthData.month=m;
 }
-function saveMonth(){ if(monthData) store.set(monthKey(monthData.month), monthData); }
+function saveMonth(){ if(monthData) store.set(monthKey(monthData.month), monthData); clearTimeout(saveMonth._t); saveMonth._t=setTimeout(renderDue,600); }
+// ====== 月に1回の入力の警告 ======
+// 先月分は月が変わったらすぐ、今月分は20日を過ぎたら、まだ文章が無い人がいるときに知らせる
+const DUE_DAY = 20;
+function curMonthStr(){ const d=new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}`; }
+function monthMissing(m){
+  const d = (monthData && monthData.month===m) ? monthData : store.get(monthKey(m), null);
+  return activeUsers().filter(u=>{ const e=d&&d.users&&d.users[u.id]; return !(e && (e.shosai||'').trim()); });
+}
+function renderDue(){
+  const box=$('#m-due'); if(!box || !settings || !users) return;
+  const skip=Array.isArray(settings.skipMonths)?settings.skipMonths:[];
+  const months=[prevMonthStr()]; if(new Date().getDate()>=DUE_DAY) months.push(curMonthStr());
+  const rows=months.filter(m=>!skip.includes(m)).map(m=>({m,miss:monthMissing(m)})).filter(x=>x.miss.length && activeUsers().length);
+  box.hidden=!rows.length; box.innerHTML='';
+  rows.forEach(x=>{
+    const all=activeUsers().length; const line=document.createElement('div'); line.style.cssText='display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:2px 0';
+    const t=document.createElement('span'); t.className='over';
+    const names=x.miss.slice(0,6).map(u=>u.name).join('、')+(x.miss.length>6?` ほか${x.miss.length-6}名`:'');
+    t.textContent=`⚠ ${warekiMonth(x.m)}分（${MODE_NAME[MODE]}）：`+(x.miss.length===all?`まだ誰も入力していません（${all}名）`:`まだ入力していない人が${x.miss.length}名います（${names}）`);
+    line.appendChild(t);
+    if(!(monthData && monthData.month===x.m)){ const b=document.createElement('button'); b.className='btn small'; b.textContent='この月を開く'; b.onclick=()=>{ $('#m-month').value=x.m; loadMonth(x.m); renderMonthly(); window.scrollTo(0,0); }; line.appendChild(b); }
+    const b2=document.createElement('button'); b2.className='btn small sub'; b2.textContent='この月は入力しない'; b2.onclick=async()=>{ if(await ask(`${warekiMonth(x.m)}分の警告を消します（この月は入力しない月として覚えます）。よろしいですか？`)){ settings.skipMonths=[...skip,x.m].slice(-24); store.set('settings',settings); renderDue(); } }; line.appendChild(b2);
+    box.appendChild(line);
+  });
+}
 function userInput(u){ if(!monthData.users[u.id]) monthData.users[u.id]={...DEFAULTS}; return monthData.users[u.id]; }
 
 function initMonthly(){
@@ -1016,7 +1042,7 @@ function draftText(u){
 function renderMonthly(){
   if(!monthData) loadMonth($('#m-month').value);
   $('#m-date').value=monthData.date||''; $('#m-explain').value=monthData.explain||''; $('#m-explainer').innerHTML=staffOptions(monthData.explainer||settings.explainer||'','（未設定）');
-  renderRenew();
+  renderRenew(); renderDue();
   const box=$('#m-users'); box.innerHTML='';
   const list=activeUsers();
   if(!list.length){ box.innerHTML='<p class="muted">利用者マスタに利用者が登録されていません。「利用者マスタ・設定」タブで登録してください。</p>'; return; }
