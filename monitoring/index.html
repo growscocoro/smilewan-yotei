@@ -126,6 +126,11 @@
       <div style="flex:1"></div>
       <div style="flex:0 0 auto"><button class="btn" id="m-zip">全員分をまとめてダウンロード（ZIP）</button></div>
     </div>
+    <div class="note" id="m-autobox" hidden style="display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap">
+      <button class="btn" id="m-auto">訪問記録から全員分を作る</button>
+      <label style="display:inline-flex;align-items:center;gap:5px;margin:0;font-size:13px;color:var(--text)"><input type="checkbox" id="m-auto-all">文章がある人も作り直す</label>
+      <span class="muted" id="m-auto-info">週間予定表の訪問記録を読んで、行った支援と体調から状況を自動で選び、文章を作ります（選ぶ手間がいりません）。</span>
+    </div>
     <div id="m-renew" class="renew" hidden></div>
     <div id="m-users"></div>
   </div>
@@ -755,6 +760,8 @@ function initMonthly(){
   $('#m-draftall').addEventListener('click',()=>{ activeUsers().forEach(u=>{ userInput(u).shosai = draftText(u); }); saveMonth(); renderMonthly(); toast('全員の文章を作成しました'); });
   $('#m-resetall').addEventListener('click',async()=>{ if(await ask('この月の全員の入力を既定値に戻します。よろしいですか？')){ monthData.users={}; saveMonth(); renderMonthly(); } });
   $('#m-zip').addEventListener('click',generateAll);
+  $('#m-autobox').hidden=!YOTEI_URL; if(!YOTEI_URL) $('#m-autobox').style.display='none';
+  $('#m-auto').addEventListener('click',()=>autoFromRecords(activeUsers(), $('#m-auto-all').checked));
 }
 function activeUsers(){ return users.filter(u=>u.active!==false && u.name); }
 // 更新が近い人の目印。「更新日」が入っていればその日、無ければ「有効期間 終了」を見る。60日以内＝近い、過ぎた＝期限切れ
@@ -837,12 +844,16 @@ const SIT = [
   {id:'iyoku_up', label:'意欲向上', p:['活動への意欲が高まっており、自分からできることに取り組む場面が増えています。','前向きな発言が多く、意欲的に生活に取り組まれています。']},
   {id:'fukuyaku_ok', label:'服薬管理良好', p:['服薬は自己管理できており、飲み忘れはありません。','服薬状況を確認していますが、きちんと継続できています。']},
   {id:'fukuyaku_ng', label:'服薬忘れあり', p:['服薬の飲み忘れが見られたため、訪問時に確認と声かけを行っています。','薬の管理が難しい場面があり、訪問時に残薬を確認しながら支援しています。']},
+  {id:'fukuyaku_kaijo', label:'服薬の声かけ・確認', p:['服薬は訪問時に声かけと確認を行い、飲み忘れなく続けられています。','訪問時に服薬の確認を行っており、きちんと服用できています。','服薬介助・確認を継続しており、飲み忘れは見られません。']},
   {id:'tsuin', label:'通院あり', p:['期間中に通院があり、医師からの指示内容を確認しながら支援しています。','定期通院を継続されており、体調管理は医療機関と連携しながら行っています。']},
   {id:'nyuin', label:'入院あり', p:['期間中に入院された期間があり、その間はサービスを中止しました。退院後は状態を確認しながら再開しています。','入院により一時的にサービスを休止しました。退院後の体調に配慮しながら支援を再開しています。']},
   {id:'tento', label:'転倒・ケガ', p:['転倒（ケガ）があったため、室内の環境や動作時の安全に注意して見守りを強化しています。','期間中に転倒があり、移動時の見守りと環境整備を徹底しています。']},
  ]},
  {cat:'生活・ADL', items:[
   {id:'nyuyoku', label:'入浴介助', p:['入浴介助では安全に配慮し、清潔保持ができています。','入浴は見守り・一部介助で安全に行えており、清潔が保たれています。']},
+  {id:'seiyo', label:'更衣・整容', p:['更衣・洗面・口腔ケアなど身だしなみの支援を行い、清潔が保たれています。','着替えや洗面、口腔ケアを声かけ・一部介助で行い、身だしなみが整っています。','整容・更衣の支援を継続しており、清潔に過ごされています。']},
+  {id:'kisho', label:'起床・就寝介助', p:['起床・就寝時の介助を行い、生活リズムが保たれています。','起床や就寝の声かけ・介助により、規則正しい生活が続けられています。']},
+  {id:'shingu', label:'衣類・寝具の整理', p:['シーツ交換や衣類の整理を行い、寝具・衣類の清潔を保っています。','ベッドメイクや衣類の整理を行い、気持ちよく過ごせる環境を整えています。']},
   {id:'haisetsu', label:'排泄介助', p:['排泄面では声かけと一部介助により、失敗なく過ごせています。','排泄については状況に応じて介助を行い、清潔を保っています。']},
   {id:'ido', label:'移動介助', p:['移動時はふらつきに注意し、見守り・介助を行っています。','歩行時の安全に配慮しながら移動の支援を行いました。']},
   {id:'shokuji', label:'食事介助', p:['食事は準備・声かけを中心に支援し、安全に摂取できています。','食事の際は誤嚥に注意しながら見守り・介助を行いました。']},
@@ -889,6 +900,75 @@ const CONNECT = ['また、','','なお、','加えて、'];
 function seededRand(str){ let h=1779033703^str.length; for(let i=0;i<str.length;i++){ h=Math.imul(h^str.charCodeAt(i),3432918353); h=h<<13|h>>>19; } return function(){ h=Math.imul(h^(h>>>16),2246822507); h=Math.imul(h^(h>>>13),3266489909); h^=h>>>16; return (h>>>0)/4294967296; }; }
 function pick(rand, arr){ return arr[Math.floor(rand()*arr.length)]; }
 
+// ====== 訪問記録(週間予定表ツール)から、状況を自動で選んで文章を作る ======
+const YOTEI_URL = 'https://script.google.com/macros/s/AKfycbxKEAUthQx9wiZKncHZR43jbSKjPfO2lYhlc2K5yXWJNXI_zA8wChdQTFlINEhLTDQO/exec';   // 週間予定表ツールの保存先(読むだけ)。公開サイト用のビルドにだけ入る
+// 訪問記録のチェック(「分類|項目」)→ 状況の項目
+const REC_MAP = [
+  [/^入浴・清拭\|/,'nyuyoku'],[/^排泄\|/,'haisetsu'],[/^清掃\||^自立支援\|掃除/,'souji'],[/^洗濯\||^自立支援\|洗濯/,'sentaku'],
+  [/^調理\|(調理|下拵え)|^自立支援\|一般的な調理/,'chori'],[/^調理\|配・下膳/,'shokuji'],[/^買物等\|/,'kaimono'],
+  [/^服薬・医療\|服薬/,'fukuyaku_kaijo'],[/^身体整容\|/,'seiyo'],[/^起床・就寝\|/,'kisho'],[/^衣類・寝具\||^自立支援\|衣類/,'shingu'],
+];
+const REC_HEALTH = ['kentyo_ok','kentyo_ng'];
+const REC_TAGS = [...REC_HEALTH, ...new Set(REC_MAP.map(x=>x[1]))];   // 記録から決める項目(これ以外の、人が選んだ項目は残す)
+const REC_MAX = 6;   // 文章が長くなりすぎないよう、支援の項目は多い順に6つまで
+let yoteiPass = '';
+async function yoteiCall(body){
+  if(!yoteiPass){ try{ yoteiPass=localStorage.getItem(PASS_KEY)||''; }catch(e){} }
+  for(let i=0;i<3;i++){
+    if(!yoteiPass){ const p=await askText(i?'合言葉が違います。もう一度入れてください。':'訪問記録を読むための合言葉（週間予定表と同じ）を入れてください。'); if(!p) throw new Error('cancel'); yoteiPass=p; }
+    const j=await fetch(YOTEI_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,pass:yoteiPass})}).then(r=>r.json());
+    if(j && j.ok) return j;
+    if(j && j.error==='invalid passcode'){ yoteiPass=''; continue; }
+    throw new Error((j&&j.error)||'読めませんでした');
+  }
+  throw new Error('cancel');
+}
+function analyzeRecords(rows){
+  const cnt={}; const sick=new Set(); const st={count:0,body:0,house:0,hospital:0,other:0,minutes:0,days:new Set()};
+  rows.forEach(r=>{
+    st.count++; if(r.date) st.days.add(r.date);
+    const kind=String(r.kind||r.type||''); if(/通院/.test(kind+String(r.type||''))) st.hospital++; else if(/身体|入浴/.test(kind)) st.body++; else if(/家事|生活/.test(kind)) st.house++; else st.other++;
+    const a=String(r.start||'').split(':'), b=String(r.end||'').split(':'); if(a.length===2&&b.length===2){ const m=(+b[0]*60+ +b[1])-(+a[0]*60+ +a[1]); if(m>0) st.minutes+=m; }
+    const hit=new Set(); (r.kp||[]).forEach(k=>{ REC_MAP.forEach(([re,id])=>{ if(re.test(k)) hit.add(id); }); });
+    if(/入浴/.test(String(r.type||''))) hit.add('nyuyoku');
+    hit.forEach(id=>cnt[id]=(cnt[id]||0)+1);
+    if((r.sick||r.sickDay) && r.date) sick.add(r.date);
+  });
+  const min=Math.max(2, Math.ceil(st.count*0.1));   // たまたま1回だけの支援は入れない
+  const tags=Object.keys(cnt).filter(id=>cnt[id]>=min).sort((x,y)=>cnt[y]-cnt[x]).slice(0,REC_MAX);
+  tags.unshift(sick.size>=1 ? 'kentyo_ng' : 'kentyo_ok');
+  return { tags, stats:st, sickDays:sick.size };
+}
+async function autoFromRecords(list, overwrite){
+  if(!YOTEI_URL) return;
+  const month=monthData.month; const btn=$('#m-auto'); const label=btn.textContent;
+  const targets=list.filter(u=>overwrite || !(userInput(u).shosai||'').trim());
+  const skip=list.length-targets.length;
+  if(!targets.length){ await notify(`全員すでに文章があります（${list.length}名）。\n作り直すときは「文章がある人も作り直す」にチェックを入れてください。`); return; }
+  if(list.length>1 && !(await ask(`${warekiMonth(month)}の訪問記録から、${targets.length}名の状況と文章を作ります。`+(skip?`\nすでに文章がある${skip}名はそのままにします。`:'')+(overwrite&&list.length>1?'\n今ある文章は作り直した内容に置き換わります。':'')+'\nよろしいですか？'))) return;
+  btn.disabled=true;
+  try{
+    btn.textContent='訪問記録を読んでいます…';
+    const meta=(await yoteiCall({op:'meta'})).meta||{};
+    const want=new Map(targets.map(u=>[nameKey(u.name),u]));
+    const jobs=Object.keys(meta).filter(id=>id.startsWith('records/') && meta[id].m===month && want.has(nameKey(meta[id].n))).map(id=>({name:id.slice(8), u:want.get(nameKey(meta[id].n))}));
+    let done=0, made=0; const noRows=[];
+    const worker=async()=>{ for(;;){ const j=jobs.shift(); if(!j) return;
+      const d=await yoteiCall({op:'get',kind:'records',name:j.name}); const rows=(d.doc&&d.doc.data&&d.doc.data.rows)||[];
+      done++; btn.textContent=`訪問記録を読んでいます…（${done}名）`;
+      if(!rows.length){ noRows.push(j.u.name); continue; }
+      const a=analyzeRecords(rows); const inp=userInput(j.u);
+      inp.tags=(inp.tags||[]).filter(t=>!REC_TAGS.includes(t)).concat(a.tags);
+      inp.sickDays=a.sickDays; shiftStats[j.u.name]=a.stats; inp.shosai=draftText(j.u); made++; } };
+    const found=new Set(jobs.map(j=>j.u));
+    await Promise.all([worker(),worker(),worker(),worker()]);
+    const none=targets.filter(u=>!found.has(u)).map(u=>u.name).concat(noRows);
+    saveMonth(); renderMonthly();
+    if(list.length>1 || none.length) await notify(`訪問記録から作りました：${made}名`+(skip?`\n文章があるのでそのまま：${skip}名`:'')+(none.length?`\n${warekiMonth(month)}の訪問記録が見つからなかった人：${none.length}名（${none.join('、')}）`:'')+'\n\n記録から読めない内容（本人・家族の様子、今後の方針など）は入っていません。必要な人だけ開いて足してください。');
+    else toast('訪問記録から作りました');
+  }catch(e){ if(e.message!=='cancel'){ console.error(e); await notify('訪問記録を読めませんでした。少し待ってから、もう一度お試しください。\n（'+e.message+'）'); } }
+  finally{ btn.disabled=false; btn.textContent=label; }
+}
 function draftText(u){
   const s=statsFor(u);
   const wm=warekiMonth(monthData.month);
@@ -910,13 +990,20 @@ function draftText(u){
   if(!tags.includes('keikaku_ok') && inp.jisshi==='計画通り実施' && !tags.some(id=>id.startsWith('cancel_'))) autoTags.push('keikaku_ok');
   const ordered=SIT.flatMap(c=>c.items.map(i=>i.id)).filter(id=>tags.includes(id)||autoTags.includes(id));
   const paras={}; // cat -> sentences
-  ordered.forEach(id=>{ const cat=SIT.find(c=>c.items.some(i=>i.id===id)).cat; (paras[cat]=paras[cat]||[]).push(pick(rand,SIT_BY_ID[id].p)); });
+  ordered.forEach(id=>{ const cat=SIT.find(c=>c.items.some(i=>i.id===id)).cat;
+    // 訪問記録から作ったときは、体調不良の日数を文に入れる(記録と報告書の内容をそろえる)
+    const n=inp.sickDays|0;
+    const txt = (id==='kentyo_ng' && n>0)
+      ? pick(rand,[`体調のすぐれない日が${n}日ありましたが、その日は無理のない範囲で支援し、ほかの日は落ち着いて過ごされています。`,`期間中に体調不良の日が${n}日あり、状態に応じて内容を調整しながら対応しました。それ以外の日は安定しています。`,`体調を崩された日が${n}日ありましたが、休息を優先しつつ必要な支援を行い、その後は回復されています。`])
+      : pick(rand,SIT_BY_ID[id].p);
+    (paras[cat]=paras[cat]||[]).push(txt); });
   // 実施状況で「計画通り実施されていない」なら理由を入れる
   if(inp.jisshi!=='計画通り実施'){ (paras['サービスの実施']=paras['サービスの実施']||[]).unshift(`計画通りに実施できなかった日があります（理由：${inp.riyu||'　'}）。`); }
   if(inp.henka==='変化あり' && inp.henkaNaiyo){ (paras['心身の状況']=paras['心身の状況']||[]).push(`心身・家族状況の変化：${inp.henkaNaiyo}`); }
   const catOrder=['サービスの実施','心身の状況','生活・ADL','本人・家族'];
   const body=[];
-  catOrder.forEach(cat=>{ const ss=paras[cat]; if(!ss||!ss.length) return; body.push(ss.map((x,i)=> i===0?x: pick(rand,CONNECT)+x).join('')); });
+  // 同じつなぎ言葉を続けない
+  catOrder.forEach(cat=>{ const ss=paras[cat]; if(!ss||!ss.length) return; let lastC=''; body.push(ss.map((x,i)=>{ if(i===0) return x; let c=pick(rand,CONNECT); for(let k=0;k<4 && c===lastC;k++) c=pick(rand,CONNECT); lastC=c; return c+x; }).join('')); });
   if(!body.length && !paras['今後の方針']) body.push(pick(rand,SIT_BY_ID.keikaku_ok.p)+pick(rand,['心身状況・家族状況に大きな変化はありません。','心身の状態、ご家族の状況ともに大きな変化は見られません。']));
   if(inp.memo) body.push(inp.memo.trim());
   t+=body.join('\n');
@@ -949,6 +1036,7 @@ function renderMonthly(){
         ${s?`<span class="stat">訪問${s.count}回／身体${s.body}・${MODE==='kaigo'?'生活':'家事'}${s.house}・通院${s.hospital}／${Math.floor(s.minutes/60)}時間${s.minutes%60?s.minutes%60+'分':''}</span>`:`<span class="stat">（シフト実績なし）</span>`}
         ${warn.map(w=>`<span class="pill warn" data-warn="${w[0]}" ${w[2]?'':'hidden'}>${w[1]}</span>`).join('')}
         <span style="flex:1"></span>
+        <button class="btn small sub" data-auto ${YOTEI_URL?'':'hidden'}>訪問記録から作る</button>
         <button class="btn small sub" data-draft>文章作成</button>
         <button class="btn small" data-one>この人のExcelを出力</button>
       </h3>
@@ -1006,6 +1094,7 @@ function renderMonthly(){
     const refreshSummary=()=>{ div.querySelector('.sit summary').textContent=`状況を選ぶ（${(inp.tags||[]).length}件選択中）　→ 選んだ内容から「状況の詳細」の文章を作ります`; };
     div.querySelectorAll('[data-tag]').forEach(cb=>cb.addEventListener('change',()=>{ const id=cb.dataset.tag; inp.tags=(inp.tags||[]).filter(x=>x!==id); if(cb.checked) inp.tags.push(id); saveMonth(); refreshSummary(); }));
     div.querySelector('[data-draft]').addEventListener('click',compose);
+    div.querySelector('[data-auto]').addEventListener('click',()=>autoFromRecords([u], true));
     div.querySelector('[data-compose]').addEventListener('click',compose);
     div.querySelector('[data-reword]').addEventListener('click',()=>{ inp.seed=(inp.seed||0)+1; compose(); });
     div.querySelector('[data-prev]').addEventListener('click',()=>{
