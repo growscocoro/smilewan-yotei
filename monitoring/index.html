@@ -158,9 +158,9 @@
   </div>
   <div class="card">
     <h2>利用者マスタ</h2>
-    <div class="note">かいポケの「利用者情報」CSVを取り込むと利用中の利用者名を追加できます。区分・有効期間・報告先（<span class="lContact"></span>）などはかいポケCSVに含まれないため、ここで一度入力すると次回以降も使われます。</div>
+    <div class="note">かいポケの「利用者情報」CSVを取り込むと利用中の利用者名を追加できます。受給者証の台帳などの表（Excel・CSV）を取り込むと、名前で合わせて区分・有効期間もまとめて入ります。区分・有効期間・報告先（<span class="lContact"></span>）などはかいポケCSVに含まれないため、ここで一度入力すると次回以降も使われます。</div>
     <div class="row" style="margin-bottom:10px">
-      <div style="flex:0 0 auto"><button class="btn sub" id="u-import">利用者情報CSVを取り込む</button><input type="file" id="u-file" accept=".csv" hidden></div>
+      <div style="flex:0 0 auto"><button class="btn sub" id="u-import">利用者情報を取り込む（カイポケCSV／台帳Excel）</button><input type="file" id="u-file" accept=".csv,.xlsx" hidden></div>
       <div style="flex:0 0 auto"><button class="btn sub" id="u-add">＋ 利用者を追加</button></div>
       <div style="flex:1"></div>
       <div style="flex:0 0 auto"><button class="btn danger" id="u-clear">利用者を全員削除</button></div>
@@ -581,26 +581,89 @@ function renderUsers(){
 }
 $('#u-add').addEventListener('click',()=>{ users.push({id:uid(),name:'',seido:MODE_DEFAULT_SEIDO,kubun:'',validFrom:'',validTo:'',contact:'',contactOffice:'',sakuseki:'',family:'あり',active:true}); store.set('users',users); renderUsers(); });
 $('#u-import').addEventListener('click',()=>$('#u-file').click());
+// 表のファイル(カイポケのCSV／受給者証の台帳などのExcel)を「見出し＋行」に読む。見出しは「利用者名」らしい列がある行を探す(台帳は上に説明の行があるため)
+const NAME_HEAD = h => h==='利用者名' || /利用者.*(氏名|名)$/.test(h) || /^(氏名|名前|利用者)$/.test(h);
+const normHead = v => String(v??'').replace(/\s+/g,'');
+function cellText(v){
+  if(v==null) return '';
+  if(v instanceof Date) return `${v.getUTCFullYear()}-${pad(v.getUTCMonth()+1)}-${pad(v.getUTCDate())}`;
+  if(typeof v==='object'){ if(v.result!==undefined) return cellText(v.result); if(Array.isArray(v.richText)) return v.richText.map(t=>t.text).join(''); if(v.text!==undefined) return String(v.text); return ''; }
+  return String(v).trim();
+}
+async function readTable(file){
+  let grids=[];
+  if(/\.xlsx$/i.test(file.name)){
+    const wb=new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
+    wb.eachSheet(ws=>{ const g=[]; ws.eachRow({includeEmpty:false},row=>{ const r=[]; row.eachCell({includeEmpty:true},(c,col)=>{ r[col-1]=cellText(c.value); }); g.push(Array.from(r,x=>x??'')); }); grids.push(g); });
+  }else{
+    const rows=parseCSV(await readTextFile(file)); if(rows.length){ const heads=Object.keys(rows[0]); grids.push([heads, ...rows.map(r=>heads.map(h=>r[h]))]); }
+  }
+  for(const g of grids){
+    for(let i=0;i<Math.min(g.length,15);i++){
+      const heads=g[i].map(normHead);
+      if(heads.some(NAME_HEAD)) return { heads, rows:g.slice(i+1), allHeads:heads };
+    }
+  }
+  return { heads:null, rows:[], allHeads:(grids[0]&&grids[0][0]||[]).map(normHead) };
+}
+// 日付をいろいろな書き方から YYYY-MM-DD にそろえる(2026/4/1・2026年4月1日・令和8年4月1日・R8.4.1)
+function normDate(v){
+  const t=String(v||'').trim().replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)); if(!t) return '';
+  let m=t.match(/(\d{4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/); if(m) return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
+  m=t.match(/(?:令和|R)\s*(\d{1,2}|元)\s*[年.\/]\s*(\d{1,2})\s*[月.\/]\s*(\d{1,2})/i); if(m) return `${2018+(m[1]==='元'?1:+m[1])}-${pad(+m[2])}-${pad(+m[3])}`;
+  return '';
+}
+// 区分の書き方をそろえる(「4」「区分４」→区分4、「要介護２」→要介護2)。どちらの制度かも返す
+function normKubun(v){
+  const t=String(v||'').replace(/\s+/g,'').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)); if(!t) return null;
+  let m=t.match(/(要支援|要介護)([1-5])/); if(m) return { seido:'介護保険', kubun:m[1]+m[2] };
+  m=t.match(/区分([1-6])/); if(m) return { seido:'障害', kubun:'区分'+m[1] };
+  m=t.match(/^([1-6])$/); if(m && MODE==='shogai') return { seido:'障害', kubun:'区分'+m[1] };
+  return null;
+}
 $('#u-file').addEventListener('change',async e=>{
-  const f=e.target.files[0]; if(!f) return;
-  const rows=parseCSV(await readTextFile(f));
-  if(!rows.length){ toast('CSVにデータ行がありません'); e.target.value=''; return; }
-  // 列名はかいポケの版によって違うことがあるので、それらしい列を探す
-  const heads=Object.keys(rows[0]);
-  const nameCol = heads.find(h=>h==='利用者名') || heads.find(h=>/利用者.*(氏名|名)/.test(h)) || heads.find(h=>/氏名/.test(h)) || heads.find(h=>/^名前$/.test(h)) || heads.find(h=>/^利用者$/.test(h));
-  if(!nameCol){ notify('利用者名の列が見つかりませんでした。\nこのCSVの列: '+heads.join(' / ')+'\n\nかいポケの「利用者情報」CSVを選んでください。'); e.target.value=''; return; }
-  const statusCol = heads.find(h=>/状態|ステータス/.test(h));
-  let added=0, dup=0, inactive=0; const addedNames=[];
-  rows.forEach(r=>{
-    const name=(r[nameCol]||'').replace(/\s+/g,' ').trim();
-    if(!name) return;
-    if(statusCol && /停止|終了|中止|解約|退所|死亡|休止/.test(r[statusCol]||'')){ inactive++; return; }
-    if(users.some(u=>nameKey(u.name)===nameKey(name))){ dup++; return; }
-    users.push({id:uid(),name,seido:MODE_DEFAULT_SEIDO,kubun:'',validFrom:'',validTo:'',contact:'',contactOffice:'',sakuseki:'',family:'あり',active:true}); added++; addedNames.push(name);
+  const f=e.target.files[0]; if(!f) return; e.target.value='';
+  let tb; try{ tb=await readTable(f); }catch(err){ console.error(err); await notify('ファイルを読めませんでした。CSV か Excel(.xlsx) を選んでください。'); return; }
+  if(!tb.heads){ await notify('利用者名の列が見つかりませんでした。\nこのファイルの列: '+tb.allHeads.filter(Boolean).join(' / ')+'\n\n「利用者名」の列がある表（カイポケの「利用者情報」CSVや、受給者証の台帳）を選んでください。'); return; }
+  if(!tb.rows.length){ toast('データの行がありません'); return; }
+  const H=tb.heads, col=fn=>H.findIndex(fn);
+  const cName=col(NAME_HEAD);
+  const cStatus = col(h=>/利用者.*状態/.test(h))>=0 ? col(h=>/利用者.*状態/.test(h)) : col(h=>/状態|ステータス/.test(h));
+  const cKubun=col(h=>/区分|要介護度|介護度/.test(h) && !/負担|地域|種別/.test(h));
+  const cFrom=col(h=>/(適用|有効|認定|支給).*(開始|自)/.test(h) || /^開始日$/.test(h));
+  const cTo=col(h=>/(適用|有効|認定|支給).*(終了|至|満了)/.test(h) || /^終了日$/.test(h) || /有効期限/.test(h));
+  const cContact=col(h=>/ケアマネ|介護支援専門員|相談支援専門員/.test(h));
+  const cOffice=col(h=>/居宅介護支援事業所|相談支援事業所|支援事業所名/.test(h));
+  const get=(r,c)=> c>=0 ? String(r[c]??'').trim() : '';
+  // 読み取り(まだ保存しない)
+  const plan=[]; let inactive=0, otherSeido=0, withKubun=0, bare=0;
+  const infoCols = cKubun>=0 || cFrom>=0 || cTo>=0;   // 台帳のような表か(名前だけのカイポケCSVとは扱いを変える)
+  tb.rows.forEach(r=>{
+    const name=get(r,cName).replace(/\s+/g,' ').trim(); if(!name || NAME_HEAD(normHead(name))) return;
+    if(cStatus>=0 && /停止|終了|中止|解約|退所|死亡|休止/.test(get(r,cStatus))){ inactive++; return; }
+    const k=normKubun(get(r,cKubun)); if(k){ withKubun++; if(k.seido!==MODE_DEFAULT_SEIDO) otherSeido++; }
+    const pl={ name, k, from:normDate(get(r,cFrom)), to:normDate(get(r,cTo)), contact:get(r,cContact), office:get(r,cOffice) };
+    // 台帳の下にある凡例・メモの行(名前の列に文字があるだけで、区分も期間も無い)を、利用者として足さない
+    if(infoCols && !pl.k && !pl.from && !pl.to && !pl.contact && !pl.office && !users.some(x=>nameKey(x.name)===nameKey(name))){ bare++; return; }
+    plan.push(pl);
+  });
+  if(withKubun && otherSeido>withKubun/2){ await notify(`この表の区分は、今開いている「${MODE_NAME[MODE]}」側のものではないようです（${withKubun}名中${otherSeido}名）。\n上の切替ボタンを直してから、もう一度取り込んでください。`); return; }
+  const found=[['区分・介護度',cKubun],['有効期間 開始',cFrom],['有効期間 終了',cTo],['報告先担当者',cContact],['訪問先事業所',cOffice]].filter(x=>x[1]>=0).map(x=>x[0]);
+  let add=0, upd=0;
+  const changes=plan.map(pl=>{ const u=users.find(x=>nameKey(x.name)===nameKey(pl.name));
+    const set={}; if(pl.k && pl.k.seido===MODE_DEFAULT_SEIDO) set.kubun=pl.k.kubun; if(pl.from) set.validFrom=pl.from; if(pl.to) set.validTo=pl.to; if(pl.contact) set.contact=pl.contact; if(pl.office) set.contactOffice=pl.office;
+    if(!u){ add++; return {pl,set,u:null}; }
+    const diff=Object.keys(set).some(k=>(u[k]||'')!==set[k]); if(diff) upd++; return {pl,set,u,diff}; });
+  if(!add && !upd){ await notify(`取り込む内容はありませんでした（全員登録済みで、変わる所がありません）。\n利用停止などで除外: ${inactive}名`+(bare?`\n区分も期間も無い行（凡例など）は飛ばしました: ${bare}行`:'')+(found.length?'':'\n\nこの表には名前のほかに取り込める列（区分・有効期間など）がありません。カイポケの「利用者情報」CSVには区分や有効期間が入っていないため、受給者証の台帳（Excel）などを選んでください。')); return; }
+  if(!(await ask(`取り込みます。\n新しく追加: ${add}名\n内容を更新: ${upd}名（${found.length?found.join('・'):'なし'}）\n利用停止などで除外: ${inactive}名${bare?`\n区分も期間も無い行（凡例など）は飛ばします: ${bare}行`:''}\n\n表に書いてある項目は、表の内容で上書きします（空の項目はそのまま）。よろしいですか？`))) return;
+  const addedNames=[];
+  changes.forEach(c=>{
+    if(c.u){ if(c.diff) Object.assign(c.u,c.set); }
+    else{ users.push(Object.assign({id:uid(),name:c.pl.name,seido:MODE_DEFAULT_SEIDO,kubun:'',validFrom:'',validTo:'',contact:'',contactOffice:'',sakuseki:'',family:'あり',active:true}, c.set)); addedNames.push(c.pl.name); }
   });
   users.sort((a,b)=>a.name.localeCompare(b.name,'ja'));
-  store.set('users',users); renderUsers(); renderNewUsers(); renderMonthly(); e.target.value='';
-  notify(`利用者CSVの取込結果\n追加: ${added}名${addedNames.length?'（'+addedNames.join('、')+'）':''}\nすでに登録済み: ${dup}名\n利用停止などで除外: ${inactive}名\n\n現在の利用者数: ${users.length}名`);
+  store.set('users',users); renderUsers(); renderNewUsers(); renderMonthly();
+  notify(`取込結果\n追加: ${add}名${addedNames.length?'（'+addedNames.join('、')+'）':''}\n更新: ${upd}名\n利用停止などで除外: ${inactive}名\n\n現在の利用者数: ${users.length}名`);
 });
 $('#u-clear').addEventListener('click',async()=>{
   if(!users.length) return;
