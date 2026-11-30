@@ -824,12 +824,12 @@ function renderMonthly(){
     const inp=userInput(u);
     const s=statsFor(u);
     const sel=(k,opts,val)=>`<div><label>${k}</label><select data-k="${val}">${opts.map(o=>`<option ${inp[val]===o?'selected':''}>${o}</option>`).join('')}</select></div>`;
-    const warn=[]; if(!u.contact) warn.push('報告先未設定'); if(!u.kubun) warn.push('区分未設定'); if(!u.validFrom||!u.validTo) warn.push('有効期間未設定');
+    const warn=[['contact','報告先未設定',!u.contact],['kubun','区分未設定',!u.kubun],['valid','有効期間未設定',!u.validFrom||!u.validTo]];
     const div=document.createElement('div'); div.className='user'; div.dataset.uid=u.id;
     div.innerHTML=`
-      <h3>${esc(u.name)} <span class="pill">${esc(u.seido)} ${esc(u.kubun||'')}</span><span class="pill" data-tanto ${(u.sakuseki||settings.sakuseki)?'':'hidden'}>担当：${esc(u.sakuseki||settings.sakuseki||'')}</span>
+      <h3>${esc(u.name)} <span class="pill" data-kubun-pill>${esc(u.seido)} ${esc(u.kubun||'')}</span><span class="pill" data-tanto ${(u.sakuseki||settings.sakuseki)?'':'hidden'}>担当：${esc(u.sakuseki||settings.sakuseki||'')}</span>
         ${s?`<span class="stat">訪問${s.count}回／身体${s.body}・${MODE==='kaigo'?'生活':'家事'}${s.house}・通院${s.hospital}／${Math.floor(s.minutes/60)}時間${s.minutes%60?s.minutes%60+'分':''}</span>`:`<span class="stat">（シフト実績なし）</span>`}
-        ${warn.map(w=>`<span class="pill warn" ${w==='報告先未設定'?'data-warn-contact':''}>${w}</span>`).join('')}
+        ${warn.map(w=>`<span class="pill warn" data-warn="${w[0]}" ${w[2]?'':'hidden'}>${w[1]}</span>`).join('')}
         <span style="flex:1"></span>
         <button class="btn small sub" data-draft>文章作成</button>
         <button class="btn small" data-one>この人のExcelを出力</button>
@@ -847,6 +847,9 @@ function renderMonthly(){
       <div class="grid" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)">
         <div><label>報告先担当者（${L.contact}）</label><input type="text" data-u="contact" list="contact-list" value="${esc(u.contact||'')}" placeholder="名前を入力（候補から選択も可）" autocomplete="off"></div>
         <div><label>訪問先事業所（${L.office}）</label><input type="text" data-u="contactOffice" value="${esc(u.contactOffice||'')}" placeholder="報告先を選ぶと自動入力"></div>
+        <div><label>区分・介護度</label><select data-u="kubun">${(KUBUN[u.seido]||['']).concat((u.kubun&&!(KUBUN[u.seido]||[]).includes(u.kubun))?[u.kubun]:[]).map(k=>`<option value="${esc(k)}" ${k===(u.kubun||'')?'selected':''}>${k?esc(k):'（未設定）'}</option>`).join('')}</select></div>
+        <div><label>有効期間 開始</label><input type="date" data-u="validFrom" value="${esc(u.validFrom||'')}"></div>
+        <div><label>有効期間 終了</label><input type="date" data-u="validTo" value="${esc(u.validTo||'')}"></div>
         <div><label>担当者（サービス提供責任者）</label><select data-u="sakuseki">${staffOptions(u.sakuseki||'','（既定：'+(settings.sakuseki||'未設定')+'）')}</select></div>
         <div><label>説明者</label><select data-k="explainer">${staffOptions(inp.explainer||'','（既定）')}</select></div>
       </div>
@@ -874,7 +877,9 @@ function renderMonthly(){
       if(el.dataset.u==='contact'){ const c=settings.contacts.find(x=>x.name===u.contact); if(c&&c.office){ u.contactOffice=c.office; div.querySelector('[data-u=contactOffice]').value=c.office; } }
       store.set('users',users); renderUsers();
       const t=div.querySelector('[data-tanto]'); const name=u.sakuseki||settings.sakuseki||''; t.textContent='担当：'+name; t.hidden=!name;
-      const w=div.querySelector('[data-warn-contact]'); if(w) w.hidden=!!u.contact; }));
+      const wset=(k,on)=>{ const w=div.querySelector('[data-warn="'+k+'"]'); if(w) w.hidden=!on; };
+      wset('contact',!u.contact); wset('kubun',!u.kubun); wset('valid',!u.validFrom||!u.validTo);
+      const kp=div.querySelector('[data-kubun-pill]'); if(kp) kp.textContent=u.seido+' '+(u.kubun||''); }));
     const compose=()=>{ inp.shosai=draftText(u); saveMonth(); div.querySelector('[data-k=shosai]').value=inp.shosai; };
     const refreshSummary=()=>{ div.querySelector('.sit summary').textContent=`状況を選ぶ（${(inp.tags||[]).length}件選択中）　→ 選んだ内容から「状況の詳細」の文章を作ります`; };
     div.querySelectorAll('[data-tag]').forEach(cb=>cb.addEventListener('change',()=>{ const id=cb.dataset.tag; inp.tags=(inp.tags||[]).filter(x=>x!==id); if(cb.checked) inp.tags.push(id); saveMonth(); refreshSummary(); }));
