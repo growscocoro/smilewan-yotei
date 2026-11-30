@@ -55,6 +55,10 @@
   .pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;background:var(--accent2);color:var(--accent)}
   .pill.warn{background:var(--warn-bg);color:var(--warn)}
   .pill.ok{background:var(--ok-bg);color:var(--ok)}
+  .pill.over{background:var(--danger);color:#fff}
+  .renew{border:1px solid var(--note-line);background:var(--note-bg);border-radius:6px;padding:8px 12px;margin-bottom:10px;font-size:13px;line-height:1.7}
+  .renew b{font-weight:600}
+  .renew .over{color:var(--danger);font-weight:600}
   details.sit{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--bg)}
   details.sit summary{cursor:pointer;font-size:13px;color:var(--accent);font-weight:600}
   .sitcat{margin-top:8px}
@@ -122,6 +126,7 @@
       <div style="flex:1"></div>
       <div style="flex:0 0 auto"><button class="btn" id="m-zip">全員分をまとめてダウンロード（ZIP）</button></div>
     </div>
+    <div id="m-renew" class="renew" hidden></div>
     <div id="m-users"></div>
   </div>
 </section>
@@ -752,6 +757,24 @@ function initMonthly(){
   $('#m-zip').addEventListener('click',generateAll);
 }
 function activeUsers(){ return users.filter(u=>u.active!==false && u.name); }
+// 更新が近い人の目印。「更新日」が入っていればその日、無ければ「有効期間 終了」を見る。60日以内＝近い、過ぎた＝期限切れ
+const RENEW_DAYS = 60;
+function renewInfo(u){
+  const d=u.koshin||u.validTo; if(!d) return null;
+  const days=Math.round((new Date(d+'T00:00:00')-new Date(todayStr()+'T00:00:00'))/86400000); if(isNaN(days)) return null;
+  const kind=u.koshin?'更新日':'有効期間の終了';
+  if(days<0) return { over:true, days, kind, text:`${kind}を${-days}日過ぎています` };
+  if(days<=RENEW_DAYS) return { over:false, days, kind, text: days===0 ? `${kind}は今日です` : `${kind}まであと${days}日` };
+  return null;
+}
+function renderRenew(){
+  const box=$('#m-renew'); if(!box) return;
+  const list=activeUsers().map(u=>({u,r:renewInfo(u)})).filter(x=>x.r).sort((a,b)=>a.r.days-b.r.days);
+  box.hidden=!list.length; box.innerHTML='';
+  if(!list.length) return;
+  const h=document.createElement('div'); h.innerHTML=`<b>更新が近い人（${RENEW_DAYS}日以内・過ぎた人）：${list.length}名</b>`; box.appendChild(h);
+  list.forEach(x=>{ const d=document.createElement('div'); if(x.r.over) d.className='over'; const dt=(x.u.koshin||x.u.validTo).replace(/-/g,'/'); d.textContent=`${x.r.over?'⚠ ':'・'}${x.u.name}　${x.r.text}（${dt}）`; box.appendChild(d); });
+}
 
 async function importShift(file){
   const rows=parseCSV(await readTextFile(file));
@@ -906,6 +929,7 @@ function draftText(u){
 function renderMonthly(){
   if(!monthData) loadMonth($('#m-month').value);
   $('#m-date').value=monthData.date||''; $('#m-explain').value=monthData.explain||''; $('#m-explainer').innerHTML=staffOptions(monthData.explainer||settings.explainer||'','（未設定）');
+  renderRenew();
   const box=$('#m-users'); box.innerHTML='';
   const list=activeUsers();
   if(!list.length){ box.innerHTML='<p class="muted">利用者マスタに利用者が登録されていません。「利用者マスタ・設定」タブで登録してください。</p>'; return; }
@@ -921,7 +945,7 @@ function renderMonthly(){
     const warn=[['contact','報告先未設定',!u.contact],['kubun','区分未設定',!u.kubun],['valid','有効期間未設定',!u.validFrom||!u.validTo]];
     const div=document.createElement('div'); div.className='user'; div.dataset.uid=u.id;
     div.innerHTML=`
-      <h3>${esc(u.name)} <span class="pill" data-kubun-pill>${esc(u.seido)} ${esc(u.kubun||'')}</span><span class="pill" data-tanto ${(u.sakuseki||settings.sakuseki)?'':'hidden'}>担当：${esc(u.sakuseki||settings.sakuseki||'')}</span>
+      <h3>${esc(u.name)} <span class="pill" data-kubun-pill>${esc(u.seido)} ${esc(u.kubun||'')}</span><span class="pill" data-renew hidden></span><span class="pill" data-tanto ${(u.sakuseki||settings.sakuseki)?'':'hidden'}>担当：${esc(u.sakuseki||settings.sakuseki||'')}</span>
         ${s?`<span class="stat">訪問${s.count}回／身体${s.body}・${MODE==='kaigo'?'生活':'家事'}${s.house}・通院${s.hospital}／${Math.floor(s.minutes/60)}時間${s.minutes%60?s.minutes%60+'分':''}</span>`:`<span class="stat">（シフト実績なし）</span>`}
         ${warn.map(w=>`<span class="pill warn" data-warn="${w[0]}" ${w[2]?'':'hidden'}>${w[1]}</span>`).join('')}
         <span style="flex:1"></span>
@@ -974,7 +998,10 @@ function renderMonthly(){
       const t=div.querySelector('[data-tanto]'); const name=u.sakuseki||settings.sakuseki||''; t.textContent='担当：'+name; t.hidden=!name;
       const wset=(k,on)=>{ const w=div.querySelector('[data-warn="'+k+'"]'); if(w) w.hidden=!on; };
       wset('contact',!u.contact); wset('kubun',!u.kubun); wset('valid',!u.validFrom||!u.validTo);
-      const kp=div.querySelector('[data-kubun-pill]'); if(kp) kp.textContent=u.seido+' '+(u.kubun||''); }));
+      const kp=div.querySelector('[data-kubun-pill]'); if(kp) kp.textContent=u.seido+' '+(u.kubun||'');
+      setRenew(); renderRenew(); }));
+    const setRenew=()=>{ const el=div.querySelector('[data-renew]'); const r=renewInfo(u); el.hidden=!r; if(r){ el.textContent=r.text; el.className='pill '+(r.over?'over':'warn'); } };
+    setRenew();
     const compose=()=>{ inp.shosai=draftText(u); saveMonth(); div.querySelector('[data-k=shosai]').value=inp.shosai; };
     const refreshSummary=()=>{ div.querySelector('.sit summary').textContent=`状況を選ぶ（${(inp.tags||[]).length}件選択中）　→ 選んだ内容から「状況の詳細」の文章を作ります`; };
     div.querySelectorAll('[data-tag]').forEach(cb=>cb.addEventListener('change',()=>{ const id=cb.dataset.tag; inp.tags=(inp.tags||[]).filter(x=>x!==id); if(cb.checked) inp.tags.push(id); saveMonth(); refreshSummary(); }));
