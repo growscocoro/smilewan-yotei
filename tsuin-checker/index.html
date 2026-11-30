@@ -95,7 +95,9 @@ h2{font-size:16px;margin:0 0 10px}
       <input type="search" id="q" placeholder="氏名・患者番号でさがす">
       <button id="csv">この一覧をCSVで保存</button>
       <button id="print">印刷</button>
+      <button id="notify" class="primary hide">📧 通知メールを送る</button>
     </div>
+    <div class="msg noprint" id="nmsg"></div>
     <div class="small" id="count" style="margin-bottom:6px"></div>
     <div class="scroll"><table id="list"></table></div>
     <div class="small" style="margin-top:8px">連絡順：少し遅れ → 1回飛ばし → 中断の疑い → 中断 → 予定どおり（同じ状況の中は、あいた日数が短い順＝戻りやすい順）</div>
@@ -361,6 +363,28 @@ function saveCsv(){
   const blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='通院状況_'+tab+'_'+base+'.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
+
+/* ===== 通知メール（押したときだけ・少し遅れ〜中断の疑いの人をスタッフあてに送る） ===== */
+const NOTIFY_URL = 'https://script.google.com/macros/s/AKfycbwNRTH5wduvxUtCcTHEoNBe1tSwmUZypIVlYU-wQZjP2gCIjC8x2JpnTA-fU6l8dMjs/exec';   // 通知メールGASのURL（gas/update.sh が出す exec のURL）
+function notifyTargets(){ return result ? result.patients.filter(p=>p.st>=1 && p.st<=3) : []; }
+async function sendNotify(){
+  const nm=$('nmsg'); const list=notifyTargets();
+  if(!list.length){ nm.className='msg noprint'; nm.textContent='少し遅れ〜中断の疑いの人が0人なので、送るものがありません。'; return; }
+  const cnt=KUBUN.map(k=>k+' '+list.filter(p=>p.kubun===k).length+'名').join('・');
+  let pass=''; try{ pass=localStorage.getItem('tsuinPass')||''; }catch(e){}
+  if(!pass){ pass=(prompt('通知メールの合言葉を入れてください（このパソコンでは次から聞きません）')||'').trim(); if(!pass) return; }
+  if(!confirm('基準日 '+$('base').value.replace(/-/g,'/')+' の「少し遅れ〜中断の疑い」'+list.length+'名（'+cnt+'）の一覧を、スタッフあてにメールで送ります。\n氏名と患者番号がメールに入ります。送りますか？')) return;
+  const btn=$('notify'); btn.disabled=true; nm.className='msg noprint'; nm.textContent='送っています…';
+  try{
+    const body=JSON.stringify({pass, base:$('base').value.replace(/-/g,'/'), patients:list.map(p=>({kubun:p.kubun, st:STATUS[p.st], no:p.no, name:p.name, last:dayStr(p.last), days:p.elapsed, houkan:p.houkan, ins:p.ins}))});
+    const res=await fetch(NOTIFY_URL,{method:'POST',body});
+    const j=await res.json();
+    if(j.ok){ try{ localStorage.setItem('tsuinPass',pass); }catch(e){} nm.className='msg ok noprint'; nm.textContent='メールを送りました：'+j.sent+'名分（宛先 '+j.to+'）。今日はあと'+j.left+'回送れます。'; }
+    else{ if(/合言葉/.test(j.error||'')){ try{ localStorage.removeItem('tsuinPass'); }catch(e){} } nm.className='msg err noprint'; nm.textContent='送れませんでした：'+(j.error||'理由がわかりません'); }
+  }catch(e){ nm.className='msg err noprint'; nm.textContent='送れませんでした。ネットにつながっているか確かめて、もう一度押してください。（'+e.message+'）'; }
+  btn.disabled=false;
+}
+if(NOTIFY_URL){ $('notify').classList.remove('hide'); $('notify').onclick=sendNotify; }
 
 $('base').value = dayIso(todayDay());
 $('base').onchange = ()=>{ if(visits.length) render(); };
