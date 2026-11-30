@@ -169,7 +169,7 @@
     <div style="overflow:auto">
     <table id="u-table">
       <thead><tr>
-        <th>作成</th><th>利用者名</th><th>制度</th><th>区分・介護度</th><th>有効期間 開始</th><th>有効期間 終了</th><th>報告先担当者</th><th>訪問先事業所</th><th>サービス提供責任者</th><th>家族</th><th></th>
+        <th>作成</th><th>利用者名</th><th>制度</th><th>区分・介護度</th><th>有効期間 開始</th><th>有効期間 終了</th><th>更新日</th><th>報告先担当者</th><th>訪問先事業所</th><th>サービス提供責任者</th><th>家族</th><th></th>
       </tr></thead>
       <tbody></tbody>
     </table>
@@ -565,6 +565,7 @@ function renderUsers(){
       <td><select data-k="kubun">${(KUBUN[u.seido]||KUBUN['障害']).map(s=>`<option value="${s}" ${u.kubun===s?'selected':''}>${s||'（未設定）'}</option>`).join('')}</select></td>
       <td><input type="date" data-k="validFrom" value="${esc(u.validFrom||'')}"></td>
       <td><input type="date" data-k="validTo" value="${esc(u.validTo||'')}"></td>
+      <td><input type="date" data-k="koshin" value="${esc(u.koshin||'')}"></td>
       <td><input type="text" data-k="contact" list="contact-list" value="${esc(u.contact||'')}" placeholder="${L.contact}" style="min-width:140px" autocomplete="off"></td>
       <td><input type="text" data-k="contactOffice" value="${esc(u.contactOffice||'')}" placeholder="${L.office}" style="min-width:150px"></td>
       <td><select data-k="sakuseki" style="min-width:120px">${staffOptions(u.sakuseki||'','（既定）')}</select></td>
@@ -638,6 +639,7 @@ $('#u-file').addEventListener('change',async e=>{
   const cContact=col(h=>/ケアマネ|介護支援専門員|相談支援専門員|担当CM/.test(h) && !/事業所/.test(h));
   const cOffice=col(h=>/居宅介護支援|相談支援事業所|支援事業所/.test(h));
   const cFamily=col(h=>/^家族/.test(h));
+  const cKoshin=col(h=>/更新(予定)?日|次回更新/.test(h));
   const get=(r,c)=> c>=0 ? String(r[c]??'').trim() : '';
   // 読み取り(まだ保存しない)
   const plan=[]; let inactive=0, otherSeido=0, withKubun=0, bare=0;
@@ -646,18 +648,18 @@ $('#u-file').addEventListener('change',async e=>{
     const name=get(r,cName).replace(/\s+/g,' ').trim(); if(!name || NAME_HEAD(normHead(name))) return;
     if(cStatus>=0 && /停止|終了|中止|解約|退所|死亡|休止/.test(get(r,cStatus))){ inactive++; return; }
     const k=normKubun(get(r,cKubun)); if(k){ withKubun++; if(k.seido!==MODE_DEFAULT_SEIDO) otherSeido++; }
-    const pl={ name, k, from:normDate(get(r,cFrom)), to:normDate(get(r,cTo)), contact:get(r,cContact), office:get(r,cOffice), family:'' };
+    const pl={ name, k, from:normDate(get(r,cFrom)), to:normDate(get(r,cTo)), contact:get(r,cContact), office:get(r,cOffice), family:'', koshin:normDate(get(r,cKoshin)) };
     if(cRange>=0 && (!pl.from || !pl.to)){ const parts=get(r,cRange).split(/[～〜~]|から|\s[-–—]\s/); if(parts.length>=2){ pl.from=pl.from||normDate(parts[0]); pl.to=pl.to||normDate(parts[1]); } }
     { const fv=get(r,cFamily); if(/^(なし|無|無し|いない|×)/.test(fv)) pl.family='なし'; else if(/^(あり|有|有り|いる|○|〇)/.test(fv)) pl.family='あり'; }
     // 台帳の下にある凡例・メモの行(名前の列に文字があるだけで、区分も期間も無い)を、利用者として足さない
-    if(infoCols && !pl.k && !pl.from && !pl.to && !pl.contact && !pl.office && !users.some(x=>nameKey(x.name)===nameKey(name))){ bare++; return; }
+    if(infoCols && !pl.k && !pl.from && !pl.to && !pl.contact && !pl.office && !pl.koshin && !users.some(x=>nameKey(x.name)===nameKey(name))){ bare++; return; }
     plan.push(pl);
   });
   if(withKubun && otherSeido>withKubun/2){ await notify(`この表の区分は、今開いている「${MODE_NAME[MODE]}」側のものではないようです（${withKubun}名中${otherSeido}名）。\n上の切替ボタンを直してから、もう一度取り込んでください。`); return; }
-  const found=[['区分・介護度',cKubun],['有効期間 開始',Math.max(cFrom,cRange)],['有効期間 終了',Math.max(cTo,cRange)],['報告先担当者',cContact],['訪問先事業所',cOffice],['家族',cFamily]].filter(x=>x[1]>=0).map(x=>x[0]);
+  const found=[['区分・介護度',cKubun],['有効期間 開始',Math.max(cFrom,cRange)],['有効期間 終了',Math.max(cTo,cRange)],['報告先担当者',cContact],['訪問先事業所',cOffice],['家族',cFamily],['更新日',cKoshin]].filter(x=>x[1]>=0).map(x=>x[0]);
   let add=0, upd=0;
   const changes=plan.map(pl=>{ const u=users.find(x=>nameKey(x.name)===nameKey(pl.name));
-    const set={}; if(pl.k && pl.k.seido===MODE_DEFAULT_SEIDO) set.kubun=pl.k.kubun; if(pl.from) set.validFrom=pl.from; if(pl.to) set.validTo=pl.to; if(pl.contact) set.contact=pl.contact; if(pl.office) set.contactOffice=pl.office; if(pl.family) set.family=pl.family;
+    const set={}; if(pl.k && pl.k.seido===MODE_DEFAULT_SEIDO) set.kubun=pl.k.kubun; if(pl.from) set.validFrom=pl.from; if(pl.to) set.validTo=pl.to; if(pl.contact) set.contact=pl.contact; if(pl.office) set.contactOffice=pl.office; if(pl.family) set.family=pl.family; if(pl.koshin) set.koshin=pl.koshin;
     if(!u){ add++; return {pl,set,u:null}; }
     const diff=Object.keys(set).some(k=>(u[k]||'')!==set[k]); if(diff) upd++; return {pl,set,u,diff}; });
   if(!add && !upd){ await notify(`取り込む内容はありませんでした（全員登録済みで、変わる所がありません）。\n利用停止などで除外: ${inactive}名`+(bare?`\n区分も期間も無い行（凡例など）は飛ばしました: ${bare}行`:'')+(found.length?'':'\n\nこの表には名前のほかに取り込める列（区分・有効期間など）がありません。カイポケの「利用者情報」CSVには区分や有効期間が入っていないため、受給者証の台帳（Excel）などを選んでください。')); return; }
@@ -676,19 +678,19 @@ $('#u-sheet').addEventListener('click',async()=>{
   try{
     const wb=new ExcelJS.Workbook(); const ws=wb.addWorksheet('名簿');
     const kHead = MODE==='kaigo' ? '要介護度' : '障害支援区分';
-    ws.columns=[{header:'利用者名',width:18},{header:kHead,width:14},{header:'有効期間 開始',width:16},{header:'有効期間 終了',width:16},{header:L.contact,width:18},{header:L.office,width:28},{header:'家族',width:8}];
+    ws.columns=[{header:'利用者名',width:18},{header:kHead,width:14},{header:'有効期間 開始',width:16},{header:'有効期間 終了',width:16},{header:'更新日',width:16},{header:L.contact,width:18},{header:L.office,width:28},{header:'家族',width:8}];
     ws.getRow(1).font={bold:true}; ws.views=[{state:'frozen',ySplit:1}];
     const d=v=>v?v.replace(/-/g,'/'):'';
-    users.filter(u=>u.name).forEach(u=>ws.addRow([u.name,u.kubun||'',d(u.validFrom),d(u.validTo),u.contact||'',u.contactOffice||'',u.family||'あり']));
+    users.filter(u=>u.name).forEach(u=>ws.addRow([u.name,u.kubun||'',d(u.validFrom),d(u.validTo),d(u.koshin),u.contact||'',u.contactOffice||'',u.family||'あり']));
     const kList=(KUBUN[MODE_DEFAULT_SEIDO]||[]).filter(Boolean).join(',');
     const lastRow=Math.max(ws.rowCount,2)+50;   // 先に行数を決める(マスを触ると行数が増えて終わらなくなるため)
     for(let r=2;r<=lastRow;r++){   // 区分と家族は選ぶだけにする(下に書き足す行のぶんも)
       ws.getCell(r,2).dataValidation={type:'list',allowBlank:true,formulae:['"'+kList+'"']};
-      ws.getCell(r,7).dataValidation={type:'list',allowBlank:true,formulae:['"あり,なし"']};
-      ws.getCell(r,3).numFmt='@'; ws.getCell(r,4).numFmt='@';
+      ws.getCell(r,8).dataValidation={type:'list',allowBlank:true,formulae:['"あり,なし"']};
+      ws.getCell(r,3).numFmt='@'; ws.getCell(r,4).numFmt='@'; ws.getCell(r,5).numFmt='@';
     }
     const note=wb.addWorksheet('書き方');
-    ['この表に書き足して保存し、ツールの「利用者情報を取り込む」で選ぶと、名前で合わせてまとめて入ります。','・区分（'+kHead+'）と家族は、マスを押して選びます。','・有効期間は 2026/4/1 のように書きます（令和8年4月1日 でも読めます）。','・空のマスは取り込みません（今の内容がそのまま残ります）。','・人を足すときは、下の行に名前から書き足します。','・今は「'+MODE_NAME[MODE]+'」側の名簿です。もう一方の制度の人は、切替ボタンを変えてから別に出してください。'].forEach(t=>note.addRow([t]));
+    ['この表に書き足して保存し、ツールの「利用者情報を取り込む」で選ぶと、名前で合わせてまとめて入ります。','・区分（'+kHead+'）と家族は、マスを押して選びます。','・有効期間と更新日は 2026/4/1 のように書きます（令和8年4月1日 でも読めます）。','・空のマスは取り込みません（今の内容がそのまま残ります）。','・人を足すときは、下の行に名前から書き足します。','・今は「'+MODE_NAME[MODE]+'」側の名簿です。もう一方の制度の人は、切替ボタンを変えてから別に出してください。'].forEach(t=>note.addRow([t]));
     note.getColumn(1).width=100;
     const buf=await wb.xlsx.writeBuffer();
     if(await download(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), `利用者名簿_${MODE_NAME[MODE]}_${todayStr()}.xlsx`)) toast('名簿の表を出しました');
@@ -942,6 +944,7 @@ function renderMonthly(){
         <div><label>区分・介護度</label><select data-u="kubun">${(KUBUN[u.seido]||['']).concat((u.kubun&&!(KUBUN[u.seido]||[]).includes(u.kubun))?[u.kubun]:[]).map(k=>`<option value="${esc(k)}" ${k===(u.kubun||'')?'selected':''}>${k?esc(k):'（未設定）'}</option>`).join('')}</select></div>
         <div><label>有効期間 開始</label><input type="date" data-u="validFrom" value="${esc(u.validFrom||'')}"></div>
         <div><label>有効期間 終了</label><input type="date" data-u="validTo" value="${esc(u.validTo||'')}"></div>
+        <div><label>更新日</label><input type="date" data-u="koshin" value="${esc(u.koshin||'')}"></div>
         <div><label>担当者（サービス提供責任者）</label><select data-u="sakuseki">${staffOptions(u.sakuseki||'','（既定：'+(settings.sakuseki||'未設定')+'）')}</select></div>
         <div><label>説明者</label><select data-k="explainer">${staffOptions(inp.explainer||'','（既定）')}</select></div>
       </div>
