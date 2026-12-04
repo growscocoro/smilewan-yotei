@@ -524,6 +524,14 @@ function kIndex(){
   return a;
 }
 const jiyu=()=>txt('jiyu')?txt('jiyu').split('\n').filter(Boolean):[];
+// 本人の発言（そのままの言葉を「 」に入れて文章に書く）。検索の画面で足した分＋順に選ぶ画面で書いた分
+const hclean=w=>String(w).trim().replace(/^[「『"“]+|[」』"”。．.\s]+$/g,'');
+const hatsu=()=>(txt('hatsu')?txt('hatsu').split('\n'):[]).concat(txt('hatsuW')?[txt('hatsuW')]:[]).map(hclean).filter(Boolean);
+function hatsuBun(){
+  const a=hatsu();if(!a.length)return '';
+  const q=a.map(w=>'「'+w+'」').join('');
+  return pv('hs',['本人より'+q+'との発言があった。',q+'との発言があった。',q+'と話していた。',q+'との発言が聞かれた。','本人から'+q+'との訴えがあった。']);
+}
 function kSearch(q,idx){
   const ws=hira(q).split(/[\s　]+/).filter(Boolean);if(!ws.length)return [];
   const hit=idx.filter(e=>!S.has(e.id)&&ws.every(w=>e.key.includes(w)));
@@ -778,9 +786,10 @@ function gen(seed){
     for(const x of S)if(x.startsWith('kaizen|')){const p=x.split('|');if(p.length===3)(g[p[1]]=g[p[1]]||[]).push(p[2]);}
     for(const [K,p] of Object.entries(g)){const l=lab[K]||K;if(!done_.has(l)){kai.push([l,p]);rows.push([l+'の改善案',p.join('、')]);}} } // 検索で改善案だけ足した時も文に入れる
   const jy=jiyu().map(w=>w.replace(/。$/,'')+'。').join('');
+  const hs=hatsuBun();
   const kaiT=chunk(kai,2).map((g,gi)=>(gi?'':pv('kh',BANK.改善頭))+g.map(([l,p],i)=>l+pv('kt'+l,BANK.改善つなぎ)+chain(p,i<g.length-1)+(i<g.length-1?'':pv('ks'+gi,BANK.改善しめ))).join('、')+'。').join('');
   const blk={a:grp.睡眠,b:actT,c:grp.服薬,d:grp.保清,e:grp.対人関係};
-  const mondai=zentai+body+[...pv('narabi',['abcde','bacde','acbde','cabed','baced','abced'])].map(k=>blk[k]).join('')+jy+etc.join('')+mi.slice(0,2).join('');
+  const mondai=zentai+hs+body+[...pv('narabi',['abcde','bacde','acbde','cabed','baced','abced'])].map(k=>blk[k]).join('')+jy+etc.join('')+mi.slice(0,2).join('');
   let sec=[['問題点',mondai+ag],['改善案',kaiT],['実施したこと',done.join('')]];
   if(!LONG){ // 見本の文の形で作る（ユーザーの見本：血圧150〜170mmHg台と高値が持続し、頭重感の訴えを認めていた。降圧剤増量後は…経過している。血圧推移や体調変化を確認し、…支援を行う。）
     // ①状態「〜が持続し、〜を認めていた。」②経過「〜が、〜は依然〜で経過している。」③改善案「（年代）今後は〜。」④実施「〜を確認し、〜と継続した〜支援を行う。」
@@ -863,7 +872,7 @@ function gen(seed){
       if(taiou&&!ks.length&&!sy.length&&!acts.length)s4=taiou; // 身体だけの時は見本どおり
       else if(cku.length||au.length)s4=(cku.length?cku.join(pv('ya',['や','や','・','および']))+pv('kak',['を確認し、','を確認し、','を観察し、','を把握し、','の確認を行い、']):'')+(au.length?au.map(a=>a[1]).join('、')+'と':'')+sup+pv('okn',['を行う。','を行う。','を実施する。','を行っていく。']);
       const tk=taiou&&s4!==taiou&&body?taiou:'';
-      const r=[['問題点',body+s1+s2+jy],['改善案',s3],['実施したこと',tk+s4||(txt('memo')?txt('memo').replace(/。$/,'')+'。':'')]]; // 順番は 問題点→改善案→実際やったこと（ユーザー指定）
+      const r=[['問題点',body+s1+hs+s2+jy],['改善案',s3],['実施したこと',tk+s4||(txt('memo')?txt('memo').replace(/。$/,'')+'。':'')]]; // 順番は 問題点→改善案→実際やったこと（ユーザー指定）
       // 文章に入れなかったもの（押すと足せる）
       const left=[],L=(x,t)=>{if(x&&!used.has(x))left.push([x.replace(/。$/,''),t]);};
       if(gaiP)L(gaiP,gaiP+'。');
@@ -936,6 +945,7 @@ function renderKen(){
   const el=document.getElementById('ken');
   if(!el.firstChild)el.innerHTML='<div class="card"><div class="row"><span class="lab">年齢</span><span id="kage"></span></div><div class="row"><span class="lab">外出</span><span id="kgai"></span></div></div>'
     +'<div class="card"><input type="search" id="kq" placeholder="言葉を入れて探す（例：ふみん、のみわすれ、けいちょう）" autocomplete="off" style="width:100%;font-size:17px;padding:12px"><div class="note" id="khead" style="margin-top:10px"></div><div class="row" id="kres"></div></div>'
+    +'<div class="card"><h2>本人の発言<span class="note" style="font-weight:normal">（そのままの言葉で）</span></h2><div class="row"><input type="text" id="hq" placeholder="例：昨日は眠れなくてしんどかった" autocomplete="off" style="flex:1;min-width:200px;font-size:16px;padding:10px"><button class="btn main" id="hadd">発言を追加</button></div></div>'
     +'<div class="card"><h2>選んだ言葉<span class="note" style="font-weight:normal">（押すと消えます）</span></h2><div class="row" id="ksel"></div><details class="sub" id="kkzbox"><summary>合う改善案を選ぶ</summary><div id="kkz"></div></details>'
     +'<div class="row" style="margin-top:12px"><button class="btn main" id="kmake" style="font-size:17px;padding:12px 24px">文章を作成する</button></div><div class="note" id="knote"></div></div>'
     +'<details class="card prevbox" id="kprev"></details>';
@@ -947,12 +957,13 @@ function renderKen(){
   const f=freq(),yoku=[...new Set(Object.keys(f).sort((a,b)=>f[b]-f[a]).concat(KOYOKU))].filter(id=>by.has(id)&&!S.has(id)).slice(0,12).map(id=>by.get(id));
   const addB=e=>`<button type="button" class="chip sm" data-kadd="${esc(e.id)}">＋ ${esc(e.label)}<small> ${esc(e.cat)}</small></button>`;
   document.getElementById('khead').textContent=q?(res.length?'押すと追加します':'見つかりません。別の言葉で探すか、そのまま追加できます。'):'よく使う言葉（押すと追加します）';
-  document.getElementById('kres').innerHTML=(q?res:yoku).map(addB).join('')+(q&&!idx.some(e=>e.label===q)?`<button type="button" class="chip sm" data-kfree="1">＋「${esc(q)}」をそのまま追加</button>`:'');
+  document.getElementById('kres').innerHTML=(q?res:yoku).map(addB).join('')+(q&&!idx.some(e=>e.label===q)?`<button type="button" class="chip sm" data-kfree="1">＋「${esc(q)}」をそのまま追加</button><button type="button" class="chip sm" data-khatsu="1">＋「${esc(q)}」を本人の発言として追加</button>`:'');
   const leaf=[...S].filter(x=>by.has(x)&&![...S].some(y=>y!==x&&y.startsWith(x+'|')&&by.has(y)));
   const others=[...S].filter(x=>x.startsWith('shikkan|')&&!by.has(x));
   document.getElementById('ksel').innerHTML=leaf.map(id=>`<button type="button" class="chip on" data-krem="${esc(id)}">${esc(by.get(id).label)}<small> ${esc(by.get(id).cat)}</small> ×</button>`).join('')
     +others.map(id=>`<button type="button" class="chip on" data-krem="${esc(id)}">${esc(id.slice(8))}<small> 疾患</small> ×</button>`).join('')
     +jiyu().map((w,i)=>`<button type="button" class="chip on" data-kfreerem="${i}">${esc(w)}<small> 自由</small> ×</button>`).join('')
+    +(txt('hatsu')?txt('hatsu').split('\n').filter(Boolean):[]).map((w,i)=>`<button type="button" class="chip on" data-hrem="${i}">「${esc(w)}」<small> 発言</small> ×</button>`).join('')+(txt('hatsuW')?`<button type="button" class="chip on" data-hrem="w">「${esc(hclean(txt('hatsuW')))}」<small> 発言</small> ×</button>`:'')
     ||'<span class="note">まだありません。上で探して追加してください。</span>';
   const kp=document.getElementById('kpanel');
   document.getElementById('kkzbox').style.display=kactive().length?'':'none';
@@ -1000,7 +1011,7 @@ function renderForm(){
     const sub=`<details class="sub" data-d="gai-sub"${OPEN.has('gai-sub')?' open':''}><summary>その他（${br==='あり'?'だれと・行き方・外出時の様子・':br==='なし'?'買い物や通院・本人の気持ち・':''}過ごし方）${auxSel?'<span class="pick">入力あり</span>':''}</summary>${gl(false)+line('過ごし方',chips('活動|過ごし方',lim('活動|過ごし方',KATSUDO.過ごし方,4),1))}</details>`;
     h+=slim('外出・過ごし方',chip('活動|外出|あり','外出あり')+chip('活動|外出|なし','外出なし'),gl(true)+sub,'活動|');
   }
-  h+=slim('表情・言動',chips('精神|表情',SEISHIN.表情),line('言動',chips('精神|言動',SEISHIN.言動,1)),'精神|');
+  h+=slim('表情・言動',chips('精神|表情',SEISHIN.表情),line('言動',chips('精神|言動',SEISHIN.言動,1))+line('本人の発言',inp('hatsuW','そのままの言葉で（例：昨日は眠れなくてしんどかった）')),'精神|');
 
   const list=(base,arr)=>`<div class="row">${arr.map(([n])=>chip(base+'|'+n,n)).join('')}</div>`
     +arr.filter(([n,o])=>S.has(base+'|'+n)&&o.length).map(([n,o])=>line(n+'の内容',chips(base+'|'+n,o,1))).join('');
@@ -1134,7 +1145,10 @@ document.addEventListener('click',e=>{
   else if(b.id==='mode'){KEN=!KEN;WIZ=true;b.textContent=KEN?'順に選ぶ':'検索で選ぶ';document.getElementById('hint').textContent=KEN?'言葉を探して追加し、「文章を作成する」。':'あてはまるものを選んで「次へ」。';showStep(0);}
   else if(b.dataset.kadd!==undefined){const id=b.dataset.kadd;if(!S.has(id)){toggle(id);freqAdd(id);}KQ='';const i=document.getElementById('kq');i.value='';render();out();i.focus();}
   else if(b.dataset.krem!==undefined){if(S.has(b.dataset.krem))toggle(b.dataset.krem);kPrune(kIndex());render();out();}
+  else if(b.dataset.khatsu!==undefined){const w=hclean(KQ.replace(/\n/g,' '));if(w){T.hatsu=(txt('hatsu')?txt('hatsu').split('\n').filter(Boolean):[]).concat([w]).join('\n');}KQ='';const i=document.getElementById('kq');i.value='';render();out();i.focus();}
   else if(b.dataset.kfree!==undefined){const w=KQ.trim().replace(/\n/g,' ');if(w){T.jiyu=jiyu().concat([w]).join('\n');}KQ='';const i=document.getElementById('kq');i.value='';render();out();i.focus();}
+  else if(b.id==='hadd'){const i=document.getElementById('hq'),w=hclean(i.value.replace(/\n/g,' '));if(w){T.hatsu=(txt('hatsu')?txt('hatsu').split('\n').filter(Boolean):[]).concat([w]).join('\n');}i.value='';render();out();i.focus();}
+  else if(b.dataset.hrem!==undefined){if(b.dataset.hrem==='w')delete T.hatsuW;else{const a=txt('hatsu').split('\n').filter(Boolean);a.splice(b.dataset.hrem,1);T.hatsu=a.join('\n');}render();out();}
   else if(b.dataset.kfreerem!==undefined){const a=jiyu();a.splice(b.dataset.kfreerem,1);T.jiyu=a.join('\n');render();out();}
   else if(b.id==='kmake'){if(!gen().zenshin){document.getElementById('knote').textContent='まだ何も選ばれていません。';return;}document.getElementById('knote').textContent='';finish();}
   else if(b.dataset.copy)copy(document.getElementById(b.dataset.copy).value,b);
@@ -1147,6 +1161,7 @@ document.addEventListener('click',e=>{
   else if(b.id==='make')make();
   else if(b.id==='reset'&&confirm('選んだ内容を全部消します。よろしいですか？')){S.clear();for(const k of Object.keys(T))delete T[k];OPEN.clear();OPEN.add('外出・過ごし方');setPhase('step');Q='';KQ='';{const i=document.getElementById('kq');if(i)i.value='';}document.getElementById('nashi').checked=false;applyAge();MADE.key=null;MADE.left=[];renderLeft();document.getElementById('zenshin').value='';document.getElementById('renkei').value='';document.getElementById('renkeiCard').style.display='none';render();out();check();}
 });
+document.addEventListener('keydown',e=>{if(e.target.id==='hq'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();document.getElementById('hadd').click();}}); // 発言の欄はEnterでも追加
 document.addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.d;if(k){e.target.open?OPEN.add(k):OPEN.delete(k);
   if(!WIZ&&e.target.open&&e.target.classList.contains('slim'))document.querySelectorAll('details.slim[open]').forEach(d=>{if(d!==e.target){OPEN.delete(d.dataset.d);d.open=false;}});}},true); // 開くのは1つだけ
 document.addEventListener('change',e=>{if(e.target.id==='nashi'){e.target.checked?S.add('nashiAll'):S.delete('nashiAll');out();}if(e.target.id==='midashi'){HEAD=e.target.checked;out();}if(e.target.id==='kfirst'){KFIRST=e.target.checked;out();}if(e.target.id==='atama'){ATAMA=e.target.checked;out();}if(e.target.id==='nagai'){LONG=e.target.checked;out();}});
