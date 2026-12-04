@@ -831,7 +831,7 @@ async function setSetting(key, localKey, list, opt = {}) {
 const SUPA = { url: '', key: '' }; // 旧（使わない）
 const GAS = {"url": "https://script.google.com/macros/s/AKfycbxKEAUthQx9wiZKncHZR43jbSKjPfO2lYhlc2K5yXWJNXI_zA8wChdQTFlINEhLTDQO/exec"};           // 保存先（Googleドライブに保存するGAS）。build-site.sh が入れる
 // 版の確認：公開版が新しくなったら知らせ、古い版のままでは記録を保存しない（古い決まりで上書きしないため）
-const APP_VER = '20261204101222';
+const APP_VER = '20261204123521';
 let appOutdated = false;
 async function checkVer() {
   if (APP_VER === 'dev' || appOutdated) return appOutdated;
@@ -1072,7 +1072,7 @@ const noHelper = t => String(t || '').replace(/ヘルパー(が|にて|では|�
 function politeText(t) {
   return String(t || '').split(/(「[^」]*」)/).map((seg, i) => i % 2 ? seg : seg.split(/(?<=。)/).map(x => {
     let y = x.replace(/(?<!ご)希望/g, 'ご希望').replace(/(?<!ご)意向/g, 'ご意向').replace(/(?<![お会電対世])話(を|に|が)/g, 'お話$1');
-    if (!/自分のことは自分で|たい(という|との)|たいと(話|言|希望)/.test(y)) y = y.replace(/(?<!ご)自分で/g, 'ご自分で');
+    y = y.replace(/(?<!ご)自分/g, 'ご自分'); // 12/4 NGに「自分」が足された →「」の外は全部「ご自分」（前は「自分のことは自分で行いたい」などは残していた）
     y = y.replace(/(本人|利用者様)が([^。、「」]{1,8}?)していた/g, '$1が$2されていた').replace(/(本人|利用者様)が(用意|準備|選択|選ん)(した|だ)(?=衣類|物|服)/g, (m0, a, b) => `${a}が${b === '選ん' ? '選ばれた' : b + 'された'}`).replace(/着替えた/g, '着替えられた').replace(/起きた/g, '起きられた').replace(/飲んだ/g, '飲まれた');
     return y; }).join('')).join('');
 }
@@ -2628,7 +2628,7 @@ function planCands(r, cur) {
   const said = x => { const tmp = { ...r, text: x, kp: [], kpOff: [] }; kpFromText(tmp); return new Set((tmp.kpText || []).filter(k => /^文章から/.test((tmp.kpSrc || {})[k] || ''))); };
   const was = said(cur || ''), rules = mnRules(r), ng = [...getNgList(), ...clientNg(name)], fine = k => kp.includes(k) || was.has(k) || k === '食事|水分補給' || kp.includes(TO_TOGETHER(k)) || (r.kind === '家事援助' && /^服薬・医療\|/.test(k));
   const woman = sexOf() === '女'; // 女性の方は髭の文を作らない（11/17）
-  const ok = s => !(woman && /髭|ひげ/.test(s)) && !SENSITIVE_RE.test(s) && !ng.some(w => w && s.includes(w)) && !rules.some(([keys, re]) => re.test(s) && !keys.some(k => kp.includes(k))) && !strict.some(([k, re]) => !kp.includes(k) && re.test(s))
+  const ok = s => !(woman && /髭|ひげ/.test(s)) && !SENSITIVE_RE.test(s) && !ng.some(w => ngIn(w, honor(s))) && !rules.some(([keys, re]) => re.test(s) && !keys.some(k => kp.includes(k))) && !strict.some(([k, re]) => !kp.includes(k) && re.test(s))
     && [...said(s)].every(fine);
   const out = [], grps = new Set();
   PLAN_PHRASES.forEach(p => {
@@ -4970,7 +4970,9 @@ async function saveNgLists() {
   if (recRows.length) renderRecordView();
   alert('NG表現を保存しました' + (name ? `（共通＋${name} 様）` : '（共通）'));
 }
-function ngHits(text) { const t = text || ''; return [...new Set([...getNgList(), ...clientNg((state.name || '').trim())])].filter(w => w && t.includes(w)); }
+// 12/4：NGの言葉は「出す文」（ご本人・ご自分などに直した後）で見る。「ご本人」「ご自分」の中の「本人」「自分」はNGにしない（12/1 にNGへ「本人」「自分」が足された）
+const ngIn = (w, t) => !!w && new RegExp('(?<!ご)' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(t);
+function ngHits(text) { const t = honor(text || '').replace(/「[^」]*」/g, ''); /* 「」の中（ご本人の言葉）は見ない */ return [...new Set([...getNgList(), ...clientNg((state.name || '').trim())])].filter(w => ngIn(w, t)); }
 function ngRows() { return recRows.map((r, i) => r.on && ngHits(r.text).length ? i : -1).filter(i => i >= 0); }
 
 
@@ -5389,7 +5391,7 @@ function varyCands(s, seed, max = 400) {
 }
 // 同じ利用者の1か月分：前に使った文と同じ文は、言い回しを変えた文にする（rows は日時の順）。keep(文) が true の文はそのまま
 function varyRows(rows, seedStr, keep, fb, K, ng) {
-  const fk = x => K && x ? x.replace(/本人/g, '利用者様') : x, bad = x => (ng || []).some(w => w && x.includes(w));
+  const fk = x => K && x ? x.replace(/本人/g, '利用者様') : x, bad = x => (ng || []).some(w => ngIn(w, honor(x)));
   // 言い換えで、チェックに関わる言葉（起床・更衣・洗面…）が消えないようにする
   const kwOk = (a, b) => (typeof MENTION === 'undefined' ? [] : MENTION).every(([, re]) => !re.test(a) || re.test(b));
   const used = new Set(); let seed = 0; for (const ch of seedStr) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
@@ -5712,7 +5714,7 @@ function mentionFix(r, i) {
   MENTION.forEach(([k, re, pool, bathPool, last], j) => {
     if (!kp.includes(k) || re.test(ss.join(''))) return;
     if (exNeed.length >= 2 && EX_ONE[k] && exNeed.includes(EX_ONE[k])) return;
-    const pl = (bath && bathPool) ? bathPool : pool, ok = pl.filter(x => !ng.some(w => w && x.includes(w)));
+    const pl = (bath && bathPool) ? bathPool : pool, ok = pl.filter(x => !ng.some(w => ngIn(w, honor(x))));
     if (!ok.length) return; let t = ok[((i || 0) + j) % ok.length]; if (K) t = t.replace(/本人/g, '利用者様');
     (last ? tail : head).push(t);
   });
@@ -5925,7 +5927,7 @@ window.qaCheckRows = function (name) {
       if (!kp.includes(k) && re.test(tNoLink) && !r.sick) add(r, '文章とチェック', `文章に「${tNoLink.match(re)[0]}」があるのに「${k.split('|')[1]}」にチェックが無い`); });
     if (typeof MENTION_NOT !== 'undefined') { const keepS = typeof sickKeep === 'function' ? sickKeep() : () => false, rules = typeof mnRules === 'function' ? mnRules(r) : (r.sick ? [] : MENTION_NOT); t.split(/(?<=。)/).filter(x => x.trim() && !LINK_RE.test(x) && !keepS(x.trim()) && !MED_FIXED.includes(x.trim())).forEach(x => rules.forEach(([keys, re]) => { if (re.test(x) && !keys.some(k => kp.includes(k))) add(r, '文章とチェック', `チェックが無いのに文章に「${x.match(re)[0]}」：${x.slice(0, 30)}`); })); }
     // 3. NG・完食
-    NG.forEach(w => { if (w && t.includes(w)) add(r, 'NG表現', `「${w}」`); });
+    { const tt = honor(t).replace(/「[^」]*」/g, ''); NG.forEach(w => { if (ngIn(w, tt)) add(r, 'NG表現', `「${w}」`); }); } // 出す文で見る（12/4）
     if (kp.includes('食事|完食') && !(r.kpOn || []).includes('食事|完食')) add(r, '完食', '完食にチェック');
     // 4. 呼び方
     if (K && /本人/.test(t)) add(r, '呼び方', '介護なのに「本人」');
