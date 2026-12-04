@@ -831,7 +831,7 @@ async function setSetting(key, localKey, list, opt = {}) {
 const SUPA = { url: '', key: '' }; // 旧（使わない）
 const GAS = {"url": "https://script.google.com/macros/s/AKfycbxKEAUthQx9wiZKncHZR43jbSKjPfO2lYhlc2K5yXWJNXI_zA8wChdQTFlINEhLTDQO/exec"};           // 保存先（Googleドライブに保存するGAS）。build-site.sh が入れる
 // 版の確認：公開版が新しくなったら知らせ、古い版のままでは記録を保存しない（古い決まりで上書きしないため）
-const APP_VER = '20261127160557';
+const APP_VER = '20261204101222';
 let appOutdated = false;
 async function checkVer() {
   if (APP_VER === 'dev' || appOutdated) return appOutdated;
@@ -1076,7 +1076,10 @@ function politeText(t) {
     y = y.replace(/(本人|利用者様)が([^。、「」]{1,8}?)していた/g, '$1が$2されていた').replace(/(本人|利用者様)が(用意|準備|選択|選ん)(した|だ)(?=衣類|物|服)/g, (m0, a, b) => `${a}が${b === '選ん' ? '選ばれた' : b + 'された'}`).replace(/着替えた/g, '着替えられた').replace(/起きた/g, '起きられた').replace(/飲んだ/g, '飲まれた');
     return y; }).join('')).join('');
 }
-function honor(t, name) { t = politeText(noHelper(t).replace(/(本人|利用者様)自身/g, 'ご自身').replace(/(?<!ご)自身/g, 'ご自身')); /* 11/27 ユーザー「自身もご自身にして」（介護の方も） */ return kubunOf(String(name || state.name || '').trim()) === '介護' ? t : t.replace(/(?<!ご)本人(?!様)/g, 'ご本人'); }
+// 12/4 ユーザー「精神安定剤って入ってる」：12月の記録を古い版のツール（開いたままの画面）で作り、11/19に直した言葉が入っていた → 出すときにも直す
+const OLD_FIX = t => String(t || '').replace(/精神安定剤の服薬の声掛けを(した|行った)。/g, '服薬の声掛けを行い、飲まれたことを確認した。').replace(/薬の(副作用|影響)による/g, '')
+  .split(/(?<=。)/).filter(x => !(typeof SENSITIVE_RE !== 'undefined' && SENSITIVE_RE.test(x))).join('');
+function honor(t, name) { t = politeText(noHelper(OLD_FIX(t)).replace(/(本人|利用者様)自身/g, 'ご自身').replace(/(?<!ご)自身/g, 'ご自身')); /* 11/27 ユーザー「自身もご自身にして」（介護の方も） */ return kubunOf(String(name || state.name || '').trim()) === '介護' ? t : t.replace(/(?<!ご)本人(?!様)/g, 'ご本人'); }
 const unhonor = t => String(t || '').replace(/ご本人/g, '本人');
 function guessKubun(days) { return (days || []).some(d => dayEntries(normDay(d)).some(e => /身体\s*\d|生活\s*\d/.test(e.type || ''))) ? '介護' : '障害'; }
 function kubunOf(name) {
@@ -4712,7 +4715,18 @@ function uniqEntries(list) {
     out[j] = m; });
   return out;
 }
+// 12/4：ツールを開いたままにすると古い版のまま記録を作ってしまう → 本番の版をときどき確かめ、新しい版があれば上に帯を出し、記録の作成を止める
+let _staleVer = false;
+async function checkNewVersion() {
+  if (!/^\d{14}$/.test(String(APP_VER))) return false;
+  try { const html = await (await fetch(location.href.split('#')[0].split('?')[0] + '?v=' + Date.now(), { cache: 'no-store' })).text(), m = html.match(/const APP_VER = '(\d{14})'/);
+    if (m && m[1] > APP_VER) { _staleVer = true; let b = document.getElementById('staleBar'); if (!b) { b = document.createElement('div'); b.id = 'staleBar'; b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9999;background:#b3261e;color:#fff;padding:8px 12px;font-weight:bold;text-align:center'; b.innerHTML = '新しい版のツールがあります。記録を作る前に、ページを開き直してください。 <button onclick="location.reload()" style="margin-left:8px">開き直す</button>'; document.body.appendChild(b); } }
+  } catch (e) {}
+  return _staleVer;
+}
+if (typeof window !== 'undefined' && !/autoqa=1/.test(location.search)) { setTimeout(checkNewVersion, 8000); setInterval(checkNewVersion, 15 * 60 * 1000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkNewVersion(); }); }
 async function buildRecords() {
+  if (!window._bulkQa && await checkNewVersion()) { alert('新しい版のツールがあります。ページを開き直してから記録を作ってください（古い版では作りません）。'); return; }
   const from = document.getElementById('recFrom').value, to = document.getElementById('recTo').value;
   if (!from || !to) { alert('期間を入力してください'); return; }
   if (!hasContent()) { alert('先に予定表を作成（または保存済み利用者を選択）してください'); return; }
