@@ -831,7 +831,7 @@ async function setSetting(key, localKey, list, opt = {}) {
 const SUPA = { url: '', key: '' }; // 旧（使わない）
 const GAS = {"url": "https://script.google.com/macros/s/AKfycbxKEAUthQx9wiZKncHZR43jbSKjPfO2lYhlc2K5yXWJNXI_zA8wChdQTFlINEhLTDQO/exec"};           // 保存先（Googleドライブに保存するGAS）。build-site.sh が入れる
 // 版の確認：公開版が新しくなったら知らせ、古い版のままでは記録を保存しない（古い決まりで上書きしないため）
-const APP_VER = '20261204123521';
+const APP_VER = '20261206103943';
 let appOutdated = false;
 async function checkVer() {
   if (APP_VER === 'dev' || appOutdated) return appOutdated;
@@ -1544,9 +1544,9 @@ function dailyGoods(name) {
   return g.filter(([, on]) => on).map(([x]) => x);
 }
 // 予定表から「調理がある曜日×食事」を拾う
-function menuSlots() {
+function menuSlots(days = state.days) {
   const out = [];
-  [1, 2, 3, 4, 5, 6, 0].forEach(dow => (dayEntries(state.days[dow]) || []).forEach(e => {
+  [1, 2, 3, 4, 5, 6, 0].forEach(dow => (dayEntries(days[dow]) || []).forEach(e => {
     const t = (e.type || '') + ' ' + (e.detail || '');
     if (!/調理|食事|朝食|昼食|夕食|配膳|提供/.test(t) || /共に行う片付け/.test(t)) return;
     const h = parseInt(e.start || '12', 10);
@@ -1556,9 +1556,9 @@ function menuSlots() {
   return out;
 }
 // アセスメント・メモ・食べられない物・NG から献立の決まりを作る
-function menuRules(name) {
+function menuRules(name, saved) {
   const c = clientDoc(name) || {}, a = c.assessment || {}, all = JSON.stringify(a) + ' ' + (c.memo || '');
-  const food = (document.getElementById('ciFood')?.value ?? c.food ?? '');
+  const food = saved ? (c.food || '') : (document.getElementById('ciFood')?.value ?? c.food ?? ''); // saved：画面の入力欄ではなく保存した物で見る（自動の見積り用リスト）
   const ngFood = [...new Set([...food.split(/[、,，・\s／/]+/), ...[...(c.memo || '').matchAll(/(?:アレルギー|嫌い|食べられない|禁止)[：:は]?\s*([^。\n]+)/g)].flatMap(m => m[1].split(/[、,，・\s]+/))].map(x => x.trim()).filter(x => x && x.length < 12))];
   const ng = [...new Set([...clientNg(name), ...ngFood])];
   const avoid = new Set(), notes = [];
@@ -1581,19 +1581,26 @@ function dishOk(d, R) {
   if (ngHits(text).length) return false;
   return true;
 }
-function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function shuffle(a, rnd = Math.random) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function makeMenu() {
   const name = (state.name || '').trim(); if (!name) { alert('先に利用者を選んでください'); return; }
   let slots = menuSlots();
   if (!slots.length) { if (!confirm('予定表に調理（朝食・昼食・夕食）の予定が見つかりません。\n1週間分の夕食で作りますか？')) return; slots = [1, 2, 3, 4, 5, 6, 0].map(dow => ({ dow, meal: '夕食' })); }
-  const R = menuRules(name);
-  const pool = k => { let p = DISH[k].filter(d => dishOk(d, R)); if (R.easy) p = [...p.filter(d => d[2].includes('簡')), ...p]; return shuffle(p); };
+  const b = buildMenu(name, slots, menuRules(name), Math.random);
+  const doc = clientDoc(name) || { name };
+  const menu = { created: new Date().toISOString(), plan: b.plan, list: b.list, notes: b.notes };
+  putDoc('clients', clientKey(name), { ...doc, name, food: document.getElementById('ciFood').value.trim(), menu, updatedAt: new Date().toISOString() });
+  renderShop();
+}
+// 献立と買い物リストを作る（保存しない）。rnd は乱数（🛒は毎回ちがう・自動の見積り用リストは名前で決まる）
+function buildMenu(name, slots, R, rnd) {
+  const pool = k => { let p = DISH[k].filter(d => dishOk(d, R)); if (R.easy) p = [...p.filter(d => d[2].includes('簡')), ...p]; return shuffle(p, rnd); };
   const used = { 主菜: [], 朝: [], 副菜: [], 汁物: [] };
   const take = (k, ban) => { const p = pool(k); const d = p.find(x => !used[k].includes(x[0]) && !(ban || []).some(b => x[1].includes(b))) || p.find(x => !used[k].includes(x[0])) || p[0]; if (d) { used[k].push(d[0]); if (used[k].length >= p.length) used[k] = []; } return d; };
   const plan0 = [];
   const amt0 = d => d[1].filter(x => QTY[x] && !R.ng.some(w => x.includes(w))).map(x => x + qtyTxt(QTY[x][0] * R.factor, QTY[x][1])).join('・'), riceTxt = `ご飯（${R.factor < 1 ? '軽く' : ''}1膳 約${Math.round(150 * R.factor)}g）`;
   const plan = slots.map(sl => {
-    if (sl.meal === '朝食') { const ds = breakfastPick(R, k => Math.floor(Math.random() * k), 0); return { ...sl, dishes: ds.map(d => d[0]), amounts: ds.map(d => d[0] === 'ご飯' ? riceTxt : `${d[0]}（${amt0(d) || '調味料のみ'}）`), ing: ds.filter(d => d[0] !== 'ご飯').flatMap(d => d[1]) }; } // 朝食は定番の組み合わせ
+    if (sl.meal === '朝食') { const ds = breakfastPick(R, k => Math.floor(rnd() * k), 0); return { ...sl, dishes: ds.map(d => d[0]), amounts: ds.map(d => d[0] === 'ご飯' ? riceTxt : `${d[0]}（${amt0(d) || '調味料のみ'}）`), ing: ds.filter(d => d[0] !== 'ご飯').flatMap(d => d[1]) }; } // 朝食は定番の組み合わせ
     const main = take('主菜'); const mainIng = main ? main[1] : [];
     const side = take('副菜', mainIng);
     const lowSalt = R.avoid.has('塩'), soupToday = lowSalt && plan0.some(x => x.dow === sl.dow && x.soup);
@@ -1611,11 +1618,21 @@ function makeMenu() {
   const nRice = plan.filter(p => p.dishes.includes('ご飯')).length, rice = nRice * 150 * R.factor; // 炊いたご飯150g ≒ 米0.45合（パンの朝食は数えない）
   list['乾物・その他'].push(`米 約${(Math.ceil(rice / 330 * 2) / 2).toFixed(1).replace('.0', '')}合（${nRice}食分・残りを確認）`, ...[...stock].map(x => x + '（在庫を確認）'));
   Object.keys(list).forEach(c => { if (!list[c].length) delete list[c]; });
-  if (R.avoid.has('塩')) R.notes.push('汁物は1日1回まで（減塩）');
-  const doc = clientDoc(name) || { name };
-  const menu = { created: new Date().toISOString(), plan: plan.map(({ ing, ...p }) => p), list, notes: R.notes };
-  putDoc('clients', clientKey(name), { ...doc, name, food: document.getElementById('ciFood').value.trim(), menu, updatedAt: new Date().toISOString() });
-  renderShop();
+  const notes = [...R.notes]; if (R.avoid.has('塩')) notes.push('汁物は1日1回まで（減塩）');
+  return { plan: plan.map(({ ing, ...p }) => p), list, notes };
+}
+// 買い物リストが無い人の見積り用リスト（12/6 ユーザー「直して」：清野さん・早水さんのように新しい方はリストが無く、11/8からの金額が空になっていた）
+//   🛒と同じ作り方を、名前で決まる乱数で作る。保存しない・開くたびに同じ。調理の予定が無ければ1週間分の夕食（🛒の「はい」と同じ）
+const _autoMenu = {};
+function autoEstMenu(name) {
+  const nz = x => String(x || '').replace(/[\s　]/g, ''), st = getStore(), sc = st[name] || Object.values(st).find(x => nz(x.name) === nz(name)); if (!sc) return null;
+  let slots = menuSlots(DAYS.map((_, i) => normDay((sc.days || [])[i]))); if (!slots.length) slots = [1, 2, 3, 4, 5, 6, 0].map(dow => ({ dow, meal: '夕食' }));
+  const R = menuRules(name, true), key = JSON.stringify([slots, R.ng, [...R.avoid], R.factor, R.easy]);
+  if (_autoMenu[name] && _autoMenu[name].key === key) return _autoMenu[name].menu;
+  let s = 0; for (const ch of seedName(name) + '|見積り用リスト') s = (Math.imul(s, 31) + ch.charCodeAt(0)) >>> 0;
+  const rnd = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const menu = { auto: true, listOnly: true, ...buildMenu(name, slots, R, rnd) };
+  _autoMenu[name] = { key, menu }; return menu;
 }
 function goodsDueText(name) { return goodsOf(name).filter(g => g.due).map(g => `${g.name}（${g.last ? g.cycle + '日ごと' : '前回未記録・在庫を確認'}）`).join('、'); }
 function refreshShopUsers() {
@@ -3738,7 +3755,7 @@ function vOf(r) { if (r.vFrozen && rowClosed(r)) return { ...r.vFrozen }; const 
   if (sexOf() === '女' && !m.整容 && !r.sick && kpAll(r).includes('入浴・清拭|洗髪') && kpAll(r).includes('身体整容|整容')) v.整容 = [...new Set([...(v.整容 || []), '髪'])]; // 女性の方の洗髪の日は細目に髪（11/27）
   if (!m.整容 && Array.isArray(v.整容) && v.整容.length && !kpAll(r).includes('身体整容|整容')) v.整容 = []; // 整容にチェックが無い訪問（体調不良の日など）は細目も付けない（11/17 川瀬さんの髪）
   v.その他 = ['環境整備', '相談援助', '情報収集・提供', '記録']; return v; } // その他は毎回4つとも（事業所の決まり）
-// 買い物の見積り（決まり21・11/7）：買い物リストの品物を統計価格で計算する。乱数は使わない。内訳に「金額は見積り」と残す。手入力・献立買い物支援の実際の金額があれば、そちらを出す
+// 買い物の見積り（決まり21・11/7）：買い物リストの品物を統計価格で計算する。乱数は使わない。リストが無い人は自動の見積り用リスト（autoEstMenu・12/6）。内訳に「金額は見積り」と残す。手入力・献立買い物支援の実際の金額があれば、そちらを出す
 const EST_FROM = '2026-11-08', AZU_CAP = 5000, BUY_RATE = 0.9;
 // e-Stat 小売物価統計調査 東大阪市 2026年9月（kondate の統計価格）を、kondate の購入単位に換算。[1パックの円, 1パックの量, リストの単位]。少しだけ使う物も1パック分で数える。無い品物は「価格不明」
 const EST_PRICE = { 鶏もも肉: [239, 150, 'g'], 鶏むね肉: [239, 150, 'g'], 鶏ひき肉: [239, 150, 'g'], 鶏ささみ: [239, 3, '本'], 豚肉: [434, 150, 'g'], 豚ロース: [434, 150, 'g'], 豚ひき肉: [434, 150, 'g'], 生鮭: [216, 1, '切れ'], ハム: [131, 4, '枚'], ちくわ: [103, 4, '本'], 卵: [203, 6, '個'], 牛乳: [143, 500, 'ml'], 豆腐: [84, 1, '丁'], 納豆: [111, 3, 'パック'], 油揚げ: [128, 2, '枚'], じゃがいも: [171, 3, '個'], 玉ねぎ: [147, 2, '個'], にんじん: [108, 2, '本'], キャベツ: [61, 250, 'g'], 大根: [80, 250, 'g'], 長ねぎ: [98, 1, '本'], ほうれん草: [351, 1, '束'], トマト: [217, 2, '個'], きゅうり: [196, 2, '本'], なす: [160, 2, '本'], ピーマン: [141, 4, '個'], かぼちゃ: [192, 300, 'g'], さつまいも: [224, 1, '本'], しいたけ: [199, 6, '枚'], こんにゃく: [109, 1, '枚'], パン: [213, 6, '個'] };
@@ -3749,7 +3766,7 @@ function listEstimate(m) {
 }
 function shopSlots(name) { const nz = x => String(x || '').replace(/[\s　]/g, ''), st = getStore(), sc = st[name] || Object.values(st).find(x => nz(x.name) === nz(name)), out = []; ((sc && sc.days) || []).forEach((d, dow) => dayEntries(normDay(d)).forEach(e => { if (/買い物|買物/.test((e.type || '') + (e.detail || ''))) out.push(dow + '|' + (e.start || '')); })); return out; }
 function shopEstimate(r) {
-  const name = (state.name || '').trim(), m = (clientDoc(name) || {}).menu; if (!m || !m.list) return {};
+  const name = (state.name || '').trim(), m0 = (clientDoc(name) || {}).menu, m = m0 && m0.list ? m0 : autoEstMenu(name); if (!m || !m.list) return {}; // リストが無い人は自動の見積り用リスト（12/6）
   const est = listEstimate(m), slots = shopSlots(name), n = Math.max(slots.length, 1), k = Math.max(slots.indexOf(r.date.getDay() + '|' + (r.e.start || '')), 0);
   let mine = est.items.filter((_, i) => i % n === k); if (!mine.length) mine = est.items; // 週の買い物の回数で分ける
   const unknown = mine.filter(i => i.yen == null).length, buy = mine.reduce((a, i) => a + (i.yen || 0), 0), note = `${mine.slice(0, 3).map(i => i.name).join('・') || '食品'} など 金額は見積り${unknown ? ` 価格不明${unknown}品` : ''}`;
