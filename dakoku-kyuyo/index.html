@@ -148,11 +148,18 @@ input.mini{width:92px}
 /* statement */
 .stmt{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px;box-shadow:var(--shadow)}
 .stmt .hd{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-end;border-bottom:2px solid var(--ink);padding-bottom:10px}
-.stmt .hd .nm{font-size:22px;font-weight:700}
-.stmt .hd .co{font-size:12px;color:var(--ink-3);text-align:right;line-height:1.6}
+.stmt .hd .nm{font-size:30px;font-weight:700;line-height:1.3}
+.stmt .hd .nm small{font-size:18px;font-weight:500;margin-left:6px}
+.stmt .hd .per{font-size:17px;color:var(--ink-2);line-height:1.5}
+.stmt .hd .co{font-size:15px;color:var(--ink-2);text-align:right;line-height:1.5}
+/* 行の高さと字の大きさは、行数に合わせて slipHTML が決める（A4 1枚に収めるため） */
+.stmt table{font-size:var(--fs,15pt)}
+.stmt th,.stmt td{padding:0 12px;height:var(--rh,10mm);line-height:1.15}
+.stmt thead th{font-size:calc(var(--fs,15pt)*.82);color:var(--ink-2)}
+.stmt .foot{font-size:12px;color:var(--ink-3);line-height:1.5;margin:10px 0 0}
 .paybox{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin-top:16px;padding:14px 16px;background:var(--accent-soft);border-radius:var(--r);flex-wrap:wrap}
-.paybox .k{font-weight:700;color:var(--accent-ink)}
-.paybox .v{font-family:var(--mono);font-size:27px;font-weight:700;color:var(--accent-ink)}
+.paybox .k{font-weight:700;color:var(--accent-ink);font-size:20px}
+.paybox .v{font-family:var(--mono);font-size:38px;font-weight:700;color:var(--accent-ink);line-height:1.2}
 
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--paper);padding:11px 22px;border-radius:999px;font-size:15px;z-index:60;box-shadow:var(--shadow)}
 .note{font-size:14.5px;color:var(--ink-2);background:var(--line-2);border-left:4px solid var(--accent);padding:12px 15px;border-radius:0 9px 9px 0}
@@ -160,7 +167,8 @@ input.mini{width:92px}
 @media (max-width:560px){
   .stmt{padding:16px}
   .card{padding:16px}
-  .paybox .v{font-size:26px}
+  .paybox .v{font-size:30px}
+  .stmt .hd .nm{font-size:24px}
   .brand h1{font-size:20px}
   .ym{font-size:19px;min-width:120px}
   .btn{width:100%;justify-content:center}
@@ -935,18 +943,22 @@ function slipHTML(p, forFile){
   if(p.fare) extra+='<tr><td colspan="6">交通費（日額 '+yen(p.staff.fare)+'円 × 出勤 '+p.days+'日）</td><td class="n">'+yen(p.fare)+'</td><td></td></tr>';
   for(const e of exp) extra+='<tr><td class="num">'+(e.date||'').slice(5).replace('-','/')+'</td><td colspan="5">'+esc(e.item||'立替経費')+'</td><td class="n">'+yen(e.amount)+'</td><td></td></tr>';
 
-  return '<div class="stmt">'
-    +'<div class="hd"><div><div class="nm">'+esc(p.staff.name)+'</div><div class="muted">給与明細　'+rng+'</div></div>'
+  // A4 1枚に収める：表に使える高さ(約210mm)を行数で割って、行の高さと字の大きさを決める
+  const nLines=Math.max(p.rows.length,1)+3+(p.fare?1:0)+exp.length;
+  const rh=Math.max(4.6,Math.min(10,Math.floor(210/nLines*10)/10));
+  const fs=Math.min(15,Math.round(rh*0.66*2.835*10)/10);
+  return '<div class="stmt" style="--rh:'+rh+'mm;--fs:'+fs+'pt">'
+    +'<div class="hd"><div><div class="nm">'+esc(p.staff.name)+'<small>様</small></div><div class="per">給与明細　'+rng+'</div></div>'
     +'<div class="co">'+esc(S.co.name)+'<br>'+esc(S.co.unit)+'<br>時給 '+yen(p.staff.wage)+'円</div></div>'
     +'<div class="paybox"><span class="k">支払額</span><span class="v">'+yen(p.total)+' 円</span></div>'
-    +'<div class="tbox" style="margin-top:16px"><table>'
+    +'<div class="tbox" style="margin-top:14px"><table>'
     +'<thead><tr><th>日付</th><th>曜</th><th class="n">出勤</th><th class="n">退勤</th><th class="n">休憩</th><th class="n">実働</th><th class="n">金額</th><th>備考</th></tr></thead>'
     +'<tbody>'+rows
     +'<tr class="total"><td colspan="5">給与 小計</td><td class="n">'+h2(p.hours)+'</td><td class="n">'+yen(p.wage)+'</td><td></td></tr>'
     +extra
     +'<tr class="total"><td colspan="6">支払合計（給与＋交通費＋立替経費）</td><td class="n">'+yen(p.total)+'</td><td></td></tr>'
     +'</tbody></table></div>'
-    +'<p class="muted" style="margin-top:12px">実働時間は分単位（出勤は切り上げ、退勤は切り捨て）。'+(S.rules.breakDeductH>0?'拘束'+S.rules.breakThresholdH+'時間超の日は休憩'+S.rules.breakDeductH+'時間を控除しています。':'休憩の自動控除はしていません。')+'源泉徴収・社会保険料の控除は含みません。</p>'
+    +'<p class="foot">実働時間は分単位（出勤は切り上げ、退勤は切り捨て）。'+(S.rules.breakDeductH>0?'拘束'+S.rules.breakThresholdH+'時間超の日は休憩'+S.rules.breakDeductH+'時間を控除しています。':'休憩の自動控除はしていません。')+'源泉徴収・社会保険料の控除は含みません。</p>'
     +'</div>';
 }
 function renderSlip(){
@@ -980,8 +992,9 @@ function standalone(inner,title){
   return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     +'<title>'+esc(title)+'</title>'
     +'<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap">'
-    +'<style>'+css+'\nbody{background:#fff}.wrap{padding-block:24px}.stmt{break-inside:avoid;page-break-after:always;box-shadow:none;border:0}'
-    +'@media print{.stmt{padding:0}}</style></head><body><div class="wrap">'+inner+'</div></body></html>';
+    +'<style>'+css+'\n@page{size:A4;margin:10mm}'
+    +'body{background:#fff}.wrap{padding-block:24px;max-width:190mm}.stmt{break-inside:avoid;box-shadow:none;border:0}.stmt+.stmt{break-before:page}.tbox{overflow:visible}'
+    +'@media print{.wrap{padding:0;max-width:none}.stmt{padding:0}}</style></head><body><div class="wrap">'+inner+'</div></body></html>';
 }
 async function save(filename,html){
   if(!S.dl){ toast('この画面ではダウンロードできません'); return; }
