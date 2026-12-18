@@ -169,7 +169,7 @@
   </div>
   <div class="card">
     <h2>利用者マスタ</h2>
-    <div class="note">かいポケの「利用者情報」CSVを取り込むと利用中の利用者名を追加できます。カイポケの「各種情報出力」で出す被保険者証情報の一覧（CSV）や、受給者証・介護保険証の台帳などの表（Excel・CSV）を取り込むと、名前で合わせて区分（要介護度）・有効期間・報告先もまとめて入ります。障害福祉のようにカイポケからCSVが出せないときは、カイポケの利用者情報の一覧画面をコピーして「貼り付けて取り込む」で入れられます。表が無いときは「名簿の表（Excel）を出す」で今の名簿を出し、Excelで書き足してから取り込めます。区分・有効期間・報告先（<span class="lContact"></span>）などはかいポケCSVに含まれないため、ここで一度入力すると次回以降も使われます。</div>
+    <div class="note">かいポケの「利用者情報」CSVを取り込むと利用中の利用者名を追加できます。カイポケの「各種情報出力」で出す被保険者証情報の一覧（CSV）や、受給者証・介護保険証の台帳などの表（Excel・CSV）を取り込むと、名前で合わせて区分（要介護度）・有効期間・報告先もまとめて入ります。障害福祉のようにカイポケからCSVが出せないときは、カイポケの画面（受給者証情報の詳細・利用者情報の一覧）をコピーして「貼り付けて取り込む」で入れられます。障害の有効期間は、受給者証の「認定有効期間」を入れます。表が無いときは「名簿の表（Excel）を出す」で今の名簿を出し、Excelで書き足してから取り込めます。区分・有効期間・報告先（<span class="lContact"></span>）などはかいポケCSVに含まれないため、ここで一度入力すると次回以降も使われます。</div>
     <div class="row" style="margin-bottom:10px">
       <div style="flex:0 0 auto"><button class="btn sub" id="u-import">利用者情報を取り込む（カイポケCSV／台帳Excel）</button><input type="file" id="u-file" accept=".csv,.xlsx" hidden></div>
       <div style="flex:0 0 auto"><button class="btn sub" id="u-paste">カイポケの一覧を貼り付けて取り込む</button></div>
@@ -231,10 +231,12 @@
 <div class="toast" id="toast"></div>
 <datalist id="contact-list"></datalist>
 <div class="dlg-bg" id="pst" hidden><div class="dlg" style="max-width:660px"><div class="dlg-msg" style="margin-bottom:8px"><b>カイポケの一覧を貼り付けて取り込む</b>
-1. カイポケの「台帳管理 → 利用者情報」の一覧を開く
+1. カイポケで下のどちらかの画面を開く
+　・認定有効期間を入れる（障害）：台帳管理 → 利用者情報 → 利用者名 →「受給者証情報」タブ → 受給者証適用期間をクリックして出る「詳細」画面（1人ずつ。続けて何人分か貼ってもよい）
+　・区分の確認と新しい利用者の追加：台帳管理 → 利用者情報 の一覧
 2. 画面を全部選んでコピー（Ctrl+A → Ctrl+C。Macは ⌘A → ⌘C）
 3. 下の枠に貼り付け（Ctrl+V）て「読み取る」
-使うのは 利用者名・区分（介護度）・期間・利用者の状態 だけです。住所や電話番号などは読まず、保存もしません。</div><textarea id="pst-in" rows="9" style="width:100%;box-sizing:border-box;font-size:12px;margin-bottom:12px" placeholder="ここに貼り付け"></textarea><div class="dlg-btns"><button class="btn sub" id="pst-no">キャンセル</button><button class="btn" id="pst-ok">読み取る</button></div></div></div>
+使うのは 利用者名・区分（介護度）・認定有効期間・利用者の状態 だけです。住所や電話番号、受給者証番号などは読まず、保存もしません。</div><textarea id="pst-in" rows="9" style="width:100%;box-sizing:border-box;font-size:12px;margin-bottom:12px" placeholder="ここに貼り付け"></textarea><div class="dlg-btns"><button class="btn sub" id="pst-no">キャンセル</button><button class="btn" id="pst-ok">読み取る</button></div></div></div>
 <div class="dlg-bg" id="dlg" hidden><div class="dlg"><div class="dlg-msg" id="dlg-msg"></div><input type="text" id="dlg-in" hidden autocomplete="off" style="margin-bottom:14px"><div class="dlg-btns"><button class="btn sub" id="dlg-no">キャンセル</button><button class="btn" id="dlg-ok">OK</button></div></div></div>
 
 <script>
@@ -714,17 +716,29 @@ async function applyPlan(res){
 function pasteTable(text){
   const D='(?:(?:令和|平成|[RH])\\s*(?:\\d{1,2}|元)\\s*[年./]\\s*\\d{1,2}\\s*[月./]\\s*\\d{1,2}\\s*日?|\\d{4}\\s*[/\\-.年]\\s*\\d{1,2}\\s*[/\\-.月]\\s*\\d{1,2}\\s*日?)';
   const RANGE=new RegExp('('+D+')\\s*(?:から|～|〜|~|－|-)\\s*('+D+')');
-  const rows=[];
-  String(text||'').split(/\r?\n/).forEach(line=>{
+  const rows=[]; const lines=String(text||'').split(/\r?\n/);
+  // (a) 障害の「○○ 様 受給者証情報（…）詳細」画面。何人分か続けて貼ってあってもよい。ここの「認定有効期間」を有効期間として読む
+  const DATE=new RegExp(D), heads=[]; lines.forEach((l,i)=>{ const m=l.match(/^\s*(.+?)\s*様\s*受給者証情報.*詳細\s*$/); if(m && !/＞/.test(l)) heads.push([i,m[1].replace(/\s+/g,' ').trim()]); });
+  heads.forEach(([st,name],k)=>{
+    const seg=lines.slice(st, k+1<heads.length ? heads[k+1][0] : lines.length);
+    const i=seg.findIndex(l=>/^\s*認定有効期間\t/.test(l)); let from='', to='';
+    if(i>=0){ const a=seg[i].match(DATE), b=(seg[i+1]||'').match(DATE)||seg[i].replace(DATE,'').match(DATE); from=a?a[0]:''; to=b?b[0]:''; }
+    const kl=seg.find(l=>/^\s*障害支援区分\t/.test(l)); const kubun=kl && normKubun(kl.split('\t')[1]) ? kl.split('\t')[1].trim() : '';
+    if(from||to||kubun) rows.push([name, kubun, from, to, '']);
+  });
+  if(rows.length) return { heads:['利用者名','区分・要介護度','有効期間開始','有効期間終了','利用者の状態'], rows, kind:'detail' };
+  // (b) 利用者情報の一覧。障害の一覧に出る期間は「受給者証適用期間」で、認定有効期間ではないので、有効期間には入れない
+  const tekiyo=/受給者証適用期間/.test(text||'');
+  lines.forEach(line=>{
     const cells=line.split('\t').map(c=>c.replace(/\s+/g,' ').trim()); if(cells.length<3) return;
     const name=cells[0]; if(!name || name.length>30 || NAME_HEAD(normHead(name)) || /\d{4}|年.*月/.test(name)) return;
     const kubun=cells.slice(1).find(c=>c.length<=8 && /区分|要介護|要支援/.test(c) && normKubun(c))||'';
     const m=cells.slice(1).join('\t').match(RANGE);
     if(!kubun && !m) return;
     const status=cells.slice(1).find(c=>/^(利用中|利用停止|利用終了|停止|終了|中止|休止|解約|死亡)/.test(c))||'';
-    rows.push([name, kubun, m?m[1]:'', m?m[2]:'', status]);
+    rows.push([name, kubun, m&&!tekiyo?m[1]:'', m&&!tekiyo?m[2]:'', status]);
   });
-  return { heads:['利用者名','区分・要介護度','有効期間開始','有効期間終了','利用者の状態'], rows };
+  return { heads:['利用者名','区分・要介護度','有効期間開始','有効期間終了','利用者の状態'], rows, kind: tekiyo?'shogai-list':'list' };
 }
 $('#u-paste').addEventListener('click',()=>{
   const bg=$('#pst'), ta=$('#pst-in'); ta.value=''; bg.hidden=false; ta.focus();
@@ -733,6 +747,7 @@ $('#u-paste').addEventListener('click',()=>{
   $('#pst-ok').onclick=async()=>{
     const tb=pasteTable(ta.value); ta.value=''; close();
     if(!tb.rows.length){ await notify('利用者の行を読み取れませんでした。\nカイポケの「台帳管理 → 利用者情報」の一覧（利用者名・区分・受給者証適用期間が並ぶ画面）を全部選んでコピーし、貼り付けてください。'); return; }
+    if(tb.kind==='shogai-list') await notify('この一覧に出ている期間は「受給者証適用期間」なので、有効期間（認定有効期間）には入れません。\nここから入るのは、区分と、新しい利用者の追加だけです。\n\n認定有効期間を入れるときは、カイポケでその人の「受給者証情報」タブ → 受給者証適用期間をクリックして出る「詳細」の画面をコピーして、ここに貼り付けてください。');
     await applyPlan(tablePlan(tb.heads, tb.rows, n=>users.some(x=>nameKey(x.name)===nameKey(n))));
   };
 });
