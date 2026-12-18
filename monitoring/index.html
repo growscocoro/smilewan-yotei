@@ -169,7 +169,7 @@
   </div>
   <div class="card">
     <h2>利用者マスタ</h2>
-    <div class="note">かいポケの「利用者情報」CSVを取り込むと利用中の利用者名を追加できます。受給者証・介護保険証の台帳などの表（Excel・CSV）を取り込むと、名前で合わせて区分（要介護度）・有効期間・報告先もまとめて入ります。表が無いときは「名簿の表（Excel）を出す」で今の名簿を出し、Excelで書き足してから取り込めます。区分・有効期間・報告先（<span class="lContact"></span>）などはかいポケCSVに含まれないため、ここで一度入力すると次回以降も使われます。</div>
+    <div class="note">かいポケの「利用者情報」CSVを取り込むと利用中の利用者名を追加できます。カイポケの「各種情報出力」で出す被保険者証情報の一覧（CSV）や、受給者証・介護保険証の台帳などの表（Excel・CSV）を取り込むと、名前で合わせて区分（要介護度）・有効期間・報告先もまとめて入ります。表が無いときは「名簿の表（Excel）を出す」で今の名簿を出し、Excelで書き足してから取り込めます。区分・有効期間・報告先（<span class="lContact"></span>）などはかいポケCSVに含まれないため、ここで一度入力すると次回以降も使われます。</div>
     <div class="row" style="margin-bottom:10px">
       <div style="flex:0 0 auto"><button class="btn sub" id="u-import">利用者情報を取り込む（カイポケCSV／台帳Excel）</button><input type="file" id="u-file" accept=".csv,.xlsx" hidden></div>
       <div style="flex:0 0 auto"><button class="btn sub" id="u-sheet">名簿の表（Excel）を出す</button></div>
@@ -595,7 +595,7 @@ function renderUsers(){
 $('#u-add').addEventListener('click',()=>{ users.push({id:uid(),name:'',seido:MODE_DEFAULT_SEIDO,kubun:'',validFrom:'',validTo:'',contact:'',contactOffice:'',sakuseki:'',family:'あり',active:true}); store.set('users',users); renderUsers(); });
 $('#u-import').addEventListener('click',()=>$('#u-file').click());
 // 表のファイル(カイポケのCSV／受給者証の台帳などのExcel)を「見出し＋行」に読む。見出しは「利用者名」らしい列がある行を探す(台帳は上に説明の行があるため)
-const NAME_HEAD = h => h==='利用者名' || /利用者.*(氏名|名)$/.test(h) || /^(氏名|名前|利用者)$/.test(h);
+const NAME_HEAD = h => h==='利用者名' || /利用者.*(氏名|名)$/.test(h) || /^(氏名|名前|利用者)$/.test(h) || /^(被保険者|受給者|支給決定障害者等?)(氏名|名)$/.test(h);
 const normHead = v => String(v??'').replace(/\s+/g,'');
 function cellText(v){
   if(v==null) return '';
@@ -624,6 +624,8 @@ function normDate(v){
   const t=String(v||'').trim().replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)); if(!t) return '';
   let m=t.match(/(\d{4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/); if(m) return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
   m=t.match(/(?:令和|R)\s*(\d{1,2}|元)\s*[年.\/]\s*(\d{1,2})\s*[月.\/]\s*(\d{1,2})/i); if(m) return `${2018+(m[1]==='元'?1:+m[1])}-${pad(+m[2])}-${pad(+m[3])}`;
+  m=t.match(/(?:平成|H)\s*(\d{1,2}|元)\s*[年.\/]\s*(\d{1,2})\s*[月.\/]\s*(\d{1,2})/i); if(m) return `${1988+(m[1]==='元'?1:+m[1])}-${pad(+m[2])}-${pad(+m[3])}`;
+  m=t.match(/^(20\d{2})(\d{2})(\d{2})$/); if(m && +m[2]>=1 && +m[2]<=12 && +m[3]>=1 && +m[3]<=31) return `${m[1]}-${m[2]}-${m[3]}`;
   return '';
 }
 // 区分の書き方をそろえる(「4」「区分４」→区分4、「要介護２」→要介護2)。どちらの制度かも返す
@@ -634,47 +636,61 @@ function normKubun(v){
   m=t.match(/^([1-6])$/); if(m && MODE==='shogai') return { seido:'障害', kubun:'区分'+m[1] };
   return null;
 }
-$('#u-file').addEventListener('change',async e=>{
-  const f=e.target.files[0]; if(!f) return; e.target.value='';
-  let tb; try{ tb=await readTable(f); }catch(err){ console.error(err); await notify('ファイルを読めませんでした。CSV か Excel(.xlsx) を選んでください。'); return; }
-  if(!tb.heads){ await notify('利用者名の列が見つかりませんでした。\nこのファイルの列: '+tb.allHeads.filter(Boolean).join(' / ')+'\n\n「利用者名」の列がある表（カイポケの「利用者情報」CSVや、受給者証の台帳）を選んでください。'); return; }
-  if(!tb.rows.length){ toast('データの行がありません'); return; }
-  const H=tb.heads, col=fn=>H.findIndex(fn);
+// 表の見出しから列をさがして、1人1件の取り込み予定にする(まだ保存しない)。カイポケの被保険者証情報の一覧・受給者証の台帳・このツールの名簿の表を読む
+function tablePlan(H, rows, isKnown){
+  const col=fn=>H.findIndex(fn), get=(r,c)=> c>=0 ? String(r[c]??'').trim() : '';
   const cName=col(NAME_HEAD);
-  const cStatus = col(h=>/利用者.*状態/.test(h))>=0 ? col(h=>/利用者.*状態/.test(h)) : col(h=>/状態|ステータス/.test(h));
-  const cKubun=col(h=>/区分|要介護|要支援|介護度/.test(h) && !/負担|地域|種別|事業所|日|期間|番号/.test(h));
+  const cStatus = col(h=>/利用者.*状態/.test(h))>=0 ? col(h=>/利用者.*状態/.test(h)) : col(h=>/状態|ステータス/.test(h) && !/要介護|要支援|区分/.test(h));
+  // 区分の列は、見出しが合う列のうち中身が「要介護2」「区分4」と読める行がいちばん多い列(「区分支給限度額」「認定区分」などを選ばない)
+  const kCands=H.map((h,i)=>(/区分|要介護|要支援|介護度/.test(h) && !/負担|地域|種別|事業所|日|期間|番号|限度|額|単位/.test(h)) ? i : -1).filter(i=>i>=0);
+  let cKubun=-1, best=-1; kCands.forEach(i=>{ const n=rows.filter(r=>normKubun(get(r,i))).length; if(n>best){ best=n; cKubun=i; } });
   const cFrom=col(h=>/(適用|有効|認定|支給).*(開始|自)/.test(h) || /^開始日$/.test(h));
   const cTo=col(h=>/(適用|有効|認定|支給).*(終了|至|満了)/.test(h) || /^終了日$/.test(h) || /有効期限/.test(h));
   // 「認定有効期間」のように、開始と終了が1つの列に「2026/4/1～2027/3/31」と入っている表にも対応
-  const cRange=col((h,i)=>/(適用|有効|認定|支給決定)期間$/.test(h) || /(適用|有効|認定)期間（?.*～/.test(h));
+  const cRange=col(h=>/(適用|有効|認定|支給決定)期間$/.test(h) || /(適用|有効|認定)期間（?.*～/.test(h));
   const cContact=col(h=>/ケアマネ|介護支援専門員|相談支援専門員|担当CM/.test(h) && !/事業所/.test(h));
-  const cOffice=col(h=>/居宅介護支援|相談支援事業所|支援事業所/.test(h));
+  const cOffice=col(h=>/居宅介護支援|相談支援事業所|支援事業所/.test(h) && !/番号|コード/.test(h));
   const cFamily=col(h=>/^家族/.test(h));
   const cKoshin=col(h=>/更新(予定)?日|次回更新/.test(h));
-  const get=(r,c)=> c>=0 ? String(r[c]??'').trim() : '';
-  // 読み取り(まだ保存しない)
-  const plan=[]; let inactive=0, otherSeido=0, withKubun=0, bare=0;
+  const all=[]; let inactive=0, bare=0;
   const infoCols = cKubun>=0 || cFrom>=0 || cTo>=0 || cRange>=0 || cContact>=0 || cOffice>=0;   // 台帳のような表か(名前だけのカイポケCSVとは扱いを変える)
-  tb.rows.forEach(r=>{
+  rows.forEach(r=>{
     const name=get(r,cName).replace(/\s+/g,' ').trim(); if(!name || NAME_HEAD(normHead(name))) return;
     if(cStatus>=0 && /停止|終了|中止|解約|退所|死亡|休止/.test(get(r,cStatus))){ inactive++; return; }
-    const k=normKubun(get(r,cKubun)); if(k){ withKubun++; if(k.seido!==MODE_DEFAULT_SEIDO) otherSeido++; }
-    const pl={ name, k, from:normDate(get(r,cFrom)), to:normDate(get(r,cTo)), contact:get(r,cContact), office:get(r,cOffice), family:'', koshin:normDate(get(r,cKoshin)) };
+    const pl={ name, k:normKubun(get(r,cKubun)), from:normDate(get(r,cFrom)), to:normDate(get(r,cTo)), contact:get(r,cContact), office:get(r,cOffice), family:'', koshin:normDate(get(r,cKoshin)) };
     if(cRange>=0 && (!pl.from || !pl.to)){ const parts=get(r,cRange).split(/[～〜~]|から|\s[-–—]\s/); if(parts.length>=2){ pl.from=pl.from||normDate(parts[0]); pl.to=pl.to||normDate(parts[1]); } }
     { const fv=get(r,cFamily); if(/^(なし|無|無し|いない|×)/.test(fv)) pl.family='なし'; else if(/^(あり|有|有り|いる|○|〇)/.test(fv)) pl.family='あり'; }
     // 台帳の下にある凡例・メモの行(名前の列に文字があるだけで、区分も期間も無い)を、利用者として足さない
-    if(infoCols && !pl.k && !pl.from && !pl.to && !pl.contact && !pl.office && !pl.koshin && !users.some(x=>nameKey(x.name)===nameKey(name))){ bare++; return; }
-    plan.push(pl);
+    if(infoCols && !pl.k && !pl.from && !pl.to && !pl.contact && !pl.office && !pl.koshin && !isKnown(name)){ bare++; return; }
+    all.push(pl);
   });
-  if(withKubun && otherSeido>withKubun/2){ await notify(`この表の区分は、今開いている「${MODE_NAME[MODE]}」側のものではないようです（${withKubun}名中${otherSeido}名）。\n上の切替ボタンを直してから、もう一度取り込んでください。`); return; }
+  // 同じ人が何行もある表(前の認定の行も出る一覧)は、有効期間の終了がいちばん先の行を使う。その行で空の報告先だけ、ほかの行から補う
+  const byName=new Map(); let dup=0;
+  all.forEach(pl=>{ const key=nameKey(pl.name), cur=byName.get(key);
+    if(!cur){ byName.set(key,pl); return; }
+    dup++;
+    const win = (pl.to||'') > (cur.to||'') ? pl : cur, lose = win===pl ? cur : pl;
+    ['contact','office','family','koshin'].forEach(f=>{ if(!win[f] && lose[f]) win[f]=lose[f]; });
+    byName.set(key,win); });
+  const plan=[...byName.values()];
+  let withKubun=0, otherSeido=0; plan.forEach(pl=>{ if(pl.k){ withKubun++; if(pl.k.seido!==MODE_DEFAULT_SEIDO) otherSeido++; } });
   const found=[['区分・介護度',cKubun],['有効期間 開始',Math.max(cFrom,cRange)],['有効期間 終了',Math.max(cTo,cRange)],['報告先担当者',cContact],['報告先の事業所',cOffice],['家族',cFamily],['更新日',cKoshin]].filter(x=>x[1]>=0).map(x=>x[0]);
+  return { plan, inactive, otherSeido, withKubun, bare, dup, found };
+}
+$('#u-file').addEventListener('change',async e=>{
+  const f=e.target.files[0]; if(!f) return; e.target.value='';
+  let tb; try{ tb=await readTable(f); }catch(err){ console.error(err); await notify('ファイルを読めませんでした。CSV か Excel(.xlsx) を選んでください。'); return; }
+  if(!tb.heads){ await notify('利用者名の列が見つかりませんでした。\nこのファイルの列: '+tb.allHeads.filter(Boolean).join(' / ')+'\n\n「利用者名」（または「被保険者氏名」）の列がある表（カイポケの「利用者情報」CSV・被保険者証情報の一覧CSVや、受給者証の台帳）を選んでください。'); return; }
+  if(!tb.rows.length){ toast('データの行がありません'); return; }
+  const { plan, inactive, otherSeido, withKubun, bare, dup, found } = tablePlan(tb.heads, tb.rows, n=>users.some(x=>nameKey(x.name)===nameKey(n)));
+  if(withKubun && otherSeido>withKubun/2){ await notify(`この表の区分は、今開いている「${MODE_NAME[MODE]}」側のものではないようです（${withKubun}名中${otherSeido}名）。\n上の切替ボタンを直してから、もう一度取り込んでください。`); return; }
   let add=0, upd=0;
   const changes=plan.map(pl=>{ const u=users.find(x=>nameKey(x.name)===nameKey(pl.name));
     const set={}; if(pl.k && pl.k.seido===MODE_DEFAULT_SEIDO) set.kubun=pl.k.kubun; if(pl.from) set.validFrom=pl.from; if(pl.to) set.validTo=pl.to; if(pl.contact) set.contact=pl.contact; if(pl.office) set.contactOffice=pl.office; if(pl.family) set.family=pl.family; if(pl.koshin) set.koshin=pl.koshin;
     if(!u){ add++; return {pl,set,u:null}; }
     const diff=Object.keys(set).some(k=>(u[k]||'')!==set[k]); if(diff) upd++; return {pl,set,u,diff}; });
-  if(!add && !upd){ await notify(`取り込む内容はありませんでした（全員登録済みで、変わる所がありません）。\n利用停止などで除外: ${inactive}名`+(bare?`\n区分も期間も無い行（凡例など）は飛ばしました: ${bare}行`:'')+(found.length?'':'\n\nこの表には名前のほかに取り込める列（区分・有効期間など）がありません。カイポケの「利用者情報」CSVには区分や有効期間が入っていないため、受給者証の台帳（Excel）などを選んでください。')); return; }
-  if(!(await ask(`取り込みます。\n新しく追加: ${add}名\n内容を更新: ${upd}名（${found.length?found.join('・'):'なし'}）\n利用停止などで除外: ${inactive}名${bare?`\n区分も期間も無い行（凡例など）は飛ばします: ${bare}行`:''}\n\n表に書いてある項目は、表の内容で上書きします（空の項目はそのまま）。よろしいですか？`))) return;
+  if(!add && !upd){ await notify(`取り込む内容はありませんでした（全員登録済みで、変わる所がありません）。\n利用停止などで除外: ${inactive}名`+(bare?`\n区分も期間も無い行（凡例など）は飛ばしました: ${bare}行`:'')+(found.length?'':'\n\nこの表には名前のほかに取り込める列（区分・有効期間など）がありません。カイポケの「利用者情報」CSVには区分や有効期間が入っていません。カイポケの「各種情報出力」で出す被保険者証情報の一覧（CSV）か、受給者証の台帳（Excel）を選んでください。')); return; }
+  if(!(await ask(`取り込みます。\n新しく追加: ${add}名\n内容を更新: ${upd}名（${found.length?found.join('・'):'なし'}）\n利用停止などで除外: ${inactive}名${bare?`\n区分も期間も無い行（凡例など）は飛ばします: ${bare}行`:''}${dup?`\n同じ人の行が${dup}行重なっていました（有効期間の終了がいちばん先の行を使います）`:''}\n\n表に書いてある項目は、表の内容で上書きします（空の項目はそのまま）。よろしいですか？`))) return;
   const addedNames=[];
   changes.forEach(c=>{
     if(c.u){ if(c.diff) Object.assign(c.u,c.set); }
