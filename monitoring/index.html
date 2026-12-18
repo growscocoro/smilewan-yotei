@@ -236,7 +236,7 @@
 　・区分の確認と新しい利用者の追加：台帳管理 → 利用者情報 の一覧
 2. 画面を全部選んでコピー（Ctrl+A → Ctrl+C。Macは ⌘A → ⌘C）
 3. 下の枠に貼り付け（Ctrl+V）て「読み取る」
-使うのは 利用者名・区分（介護度）・認定有効期間・利用者の状態 だけです。住所や電話番号、受給者証番号などは読まず、保存もしません。</div><textarea id="pst-in" rows="9" style="width:100%;box-sizing:border-box;font-size:12px;margin-bottom:12px" placeholder="ここに貼り付け"></textarea><div class="dlg-btns"><button class="btn sub" id="pst-no">キャンセル</button><button class="btn" id="pst-ok">読み取る</button></div></div></div>
+使うのは 利用者名・区分（介護度）・認定有効期間・受給者証適用期間の終了（「更新日」に入ります）・利用者の状態 だけです。住所や電話番号、受給者証番号などは読まず、保存もしません。</div><textarea id="pst-in" rows="9" style="width:100%;box-sizing:border-box;font-size:12px;margin-bottom:12px" placeholder="ここに貼り付け"></textarea><div class="dlg-btns"><button class="btn sub" id="pst-no">キャンセル</button><button class="btn" id="pst-ok">読み取る</button></div></div></div>
 <div class="dlg-bg" id="dlg" hidden><div class="dlg"><div class="dlg-msg" id="dlg-msg"></div><input type="text" id="dlg-in" hidden autocomplete="off" style="margin-bottom:14px"><div class="dlg-btns"><button class="btn sub" id="dlg-no">キャンセル</button><button class="btn" id="dlg-ok">OK</button></div></div></div>
 
 <script>
@@ -724,9 +724,12 @@ function pasteTable(text){
     const i=seg.findIndex(l=>/^\s*認定有効期間\t/.test(l)); let from='', to='';
     if(i>=0){ const a=seg[i].match(DATE), b=(seg[i+1]||'').match(DATE)||seg[i].replace(DATE,'').match(DATE); from=a?a[0]:''; to=b?b[0]:''; }
     const kl=seg.find(l=>/^\s*障害支援区分\t/.test(l)); const kubun=kl && normKubun(kl.split('\t')[1]) ? kl.split('\t')[1].trim() : '';
-    if(from||to||kubun) rows.push([name, kubun, from, to, '']);
+    // 受給者証適用期間の終了(=受給者証の更新時期)は「更新日」に入れる
+    const j=seg.findIndex(l=>/^\s*受給者証適用期間\t/.test(l)); let koshin='';
+    if(j>=0){ const b2=(seg[j+1]||'').match(DATE)||seg[j].replace(DATE,'').match(DATE); koshin=b2?b2[0]:''; }
+    if(from||to||kubun) rows.push([name, kubun, from, to, '', koshin]);
   });
-  if(rows.length) return { heads:['利用者名','区分・要介護度','有効期間開始','有効期間終了','利用者の状態'], rows, kind:'detail' };
+  if(rows.length) return { heads:['利用者名','区分・要介護度','有効期間開始','有効期間終了','利用者の状態','更新日'], rows, kind:'detail' };
   // (b) 利用者情報の一覧。障害の一覧に出る期間は「受給者証適用期間」で、認定有効期間ではないので、有効期間には入れない
   const tekiyo=/受給者証適用期間/.test(text||'');
   lines.forEach(line=>{
@@ -736,9 +739,9 @@ function pasteTable(text){
     const m=cells.slice(1).join('\t').match(RANGE);
     if(!kubun && !m) return;
     const status=cells.slice(1).find(c=>/^(利用中|利用停止|利用終了|停止|終了|中止|休止|解約|死亡)/.test(c))||'';
-    rows.push([name, kubun, m&&!tekiyo?m[1]:'', m&&!tekiyo?m[2]:'', status]);
+    rows.push([name, kubun, m&&!tekiyo?m[1]:'', m&&!tekiyo?m[2]:'', status, '']);
   });
-  return { heads:['利用者名','区分・要介護度','有効期間開始','有効期間終了','利用者の状態'], rows, kind: tekiyo?'shogai-list':'list' };
+  return { heads:['利用者名','区分・要介護度','有効期間開始','有効期間終了','利用者の状態','更新日'], rows, kind: tekiyo?'shogai-list':'list' };
 }
 $('#u-paste').addEventListener('click',()=>{
   const bg=$('#pst'), ta=$('#pst-in'); ta.value=''; bg.hidden=false; ta.focus();
