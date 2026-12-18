@@ -169,9 +169,10 @@
   </div>
   <div class="card">
     <h2>利用者マスタ</h2>
-    <div class="note">かいポケの「利用者情報」CSVを取り込むと利用中の利用者名を追加できます。カイポケの「各種情報出力」で出す被保険者証情報の一覧（CSV）や、受給者証・介護保険証の台帳などの表（Excel・CSV）を取り込むと、名前で合わせて区分（要介護度）・有効期間・報告先もまとめて入ります。表が無いときは「名簿の表（Excel）を出す」で今の名簿を出し、Excelで書き足してから取り込めます。区分・有効期間・報告先（<span class="lContact"></span>）などはかいポケCSVに含まれないため、ここで一度入力すると次回以降も使われます。</div>
+    <div class="note">かいポケの「利用者情報」CSVを取り込むと利用中の利用者名を追加できます。カイポケの「各種情報出力」で出す被保険者証情報の一覧（CSV）や、受給者証・介護保険証の台帳などの表（Excel・CSV）を取り込むと、名前で合わせて区分（要介護度）・有効期間・報告先もまとめて入ります。障害福祉のようにカイポケからCSVが出せないときは、カイポケの利用者情報の一覧画面をコピーして「貼り付けて取り込む」で入れられます。表が無いときは「名簿の表（Excel）を出す」で今の名簿を出し、Excelで書き足してから取り込めます。区分・有効期間・報告先（<span class="lContact"></span>）などはかいポケCSVに含まれないため、ここで一度入力すると次回以降も使われます。</div>
     <div class="row" style="margin-bottom:10px">
       <div style="flex:0 0 auto"><button class="btn sub" id="u-import">利用者情報を取り込む（カイポケCSV／台帳Excel）</button><input type="file" id="u-file" accept=".csv,.xlsx" hidden></div>
+      <div style="flex:0 0 auto"><button class="btn sub" id="u-paste">カイポケの一覧を貼り付けて取り込む</button></div>
       <div style="flex:0 0 auto"><button class="btn sub" id="u-sheet">名簿の表（Excel）を出す</button></div>
       <div style="flex:0 0 auto"><button class="btn sub" id="u-add">＋ 利用者を追加</button></div>
       <div style="flex:1"></div>
@@ -229,6 +230,11 @@
 </main>
 <div class="toast" id="toast"></div>
 <datalist id="contact-list"></datalist>
+<div class="dlg-bg" id="pst" hidden><div class="dlg" style="max-width:660px"><div class="dlg-msg" style="margin-bottom:8px"><b>カイポケの一覧を貼り付けて取り込む</b>
+1. カイポケの「台帳管理 → 利用者情報」の一覧を開く
+2. 画面を全部選んでコピー（Ctrl+A → Ctrl+C。Macは ⌘A → ⌘C）
+3. 下の枠に貼り付け（Ctrl+V）て「読み取る」
+使うのは 利用者名・区分（介護度）・期間・利用者の状態 だけです。住所や電話番号などは読まず、保存もしません。</div><textarea id="pst-in" rows="9" style="width:100%;box-sizing:border-box;font-size:12px;margin-bottom:12px" placeholder="ここに貼り付け"></textarea><div class="dlg-btns"><button class="btn sub" id="pst-no">キャンセル</button><button class="btn" id="pst-ok">読み取る</button></div></div></div>
 <div class="dlg-bg" id="dlg" hidden><div class="dlg"><div class="dlg-msg" id="dlg-msg"></div><input type="text" id="dlg-in" hidden autocomplete="off" style="margin-bottom:14px"><div class="dlg-btns"><button class="btn sub" id="dlg-no">キャンセル</button><button class="btn" id="dlg-ok">OK</button></div></div></div>
 
 <script>
@@ -682,7 +688,11 @@ $('#u-file').addEventListener('change',async e=>{
   let tb; try{ tb=await readTable(f); }catch(err){ console.error(err); await notify('ファイルを読めませんでした。CSV か Excel(.xlsx) を選んでください。'); return; }
   if(!tb.heads){ await notify('利用者名の列が見つかりませんでした。\nこのファイルの列: '+tb.allHeads.filter(Boolean).join(' / ')+'\n\n「利用者名」（または「被保険者氏名」）の列がある表（カイポケの「利用者情報」CSV・被保険者証情報の一覧CSVや、受給者証の台帳）を選んでください。'); return; }
   if(!tb.rows.length){ toast('データの行がありません'); return; }
-  const { plan, inactive, otherSeido, withKubun, bare, dup, found } = tablePlan(tb.heads, tb.rows, n=>users.some(x=>nameKey(x.name)===nameKey(n)));
+  await applyPlan(tablePlan(tb.heads, tb.rows, n=>users.some(x=>nameKey(x.name)===nameKey(n))));
+});
+// 読み取った予定(tablePlan の結果)を、確認してから名簿に入れる。ファイルの取り込みと、貼り付けの取り込みの両方で使う
+async function applyPlan(res){
+  const { plan, inactive, otherSeido, withKubun, bare, dup, found } = res;
   if(withKubun && otherSeido>withKubun/2){ await notify(`この表の区分は、今開いている「${MODE_NAME[MODE]}」側のものではないようです（${withKubun}名中${otherSeido}名）。\n上の切替ボタンを直してから、もう一度取り込んでください。`); return; }
   let add=0, upd=0;
   const changes=plan.map(pl=>{ const u=users.find(x=>nameKey(x.name)===nameKey(pl.name));
@@ -699,6 +709,32 @@ $('#u-file').addEventListener('change',async e=>{
   users.sort((a,b)=>a.name.localeCompare(b.name,'ja'));
   store.set('users',users); renderUsers(); renderNewUsers(); renderMonthly();
   notify(`取込結果\n追加: ${add}名${addedNames.length?'（'+addedNames.join('、')+'）':''}\n更新: ${upd}名\n利用停止などで除外: ${inactive}名\n\n現在の利用者数: ${users.length}名`);
+}
+// カイポケの「利用者情報 一覧」の画面をコピーした文字から、利用者名・区分(介護度)・期間・状態だけを拾う(見出しは行が割れるので当てにしない)
+function pasteTable(text){
+  const D='(?:(?:令和|平成|[RH])\\s*(?:\\d{1,2}|元)\\s*[年./]\\s*\\d{1,2}\\s*[月./]\\s*\\d{1,2}\\s*日?|\\d{4}\\s*[/\\-.年]\\s*\\d{1,2}\\s*[/\\-.月]\\s*\\d{1,2}\\s*日?)';
+  const RANGE=new RegExp('('+D+')\\s*(?:から|～|〜|~|－|-)\\s*('+D+')');
+  const rows=[];
+  String(text||'').split(/\r?\n/).forEach(line=>{
+    const cells=line.split('\t').map(c=>c.replace(/\s+/g,' ').trim()); if(cells.length<3) return;
+    const name=cells[0]; if(!name || name.length>30 || NAME_HEAD(normHead(name)) || /\d{4}|年.*月/.test(name)) return;
+    const kubun=cells.slice(1).find(c=>c.length<=8 && /区分|要介護|要支援/.test(c) && normKubun(c))||'';
+    const m=cells.slice(1).join('\t').match(RANGE);
+    if(!kubun && !m) return;
+    const status=cells.slice(1).find(c=>/^(利用中|利用停止|利用終了|停止|終了|中止|休止|解約|死亡)/.test(c))||'';
+    rows.push([name, kubun, m?m[1]:'', m?m[2]:'', status]);
+  });
+  return { heads:['利用者名','区分・要介護度','有効期間開始','有効期間終了','利用者の状態'], rows };
+}
+$('#u-paste').addEventListener('click',()=>{
+  const bg=$('#pst'), ta=$('#pst-in'); ta.value=''; bg.hidden=false; ta.focus();
+  const close=()=>{ bg.hidden=true; $('#pst-ok').onclick=null; $('#pst-no').onclick=null; bg.onclick=null; };
+  $('#pst-no').onclick=close; bg.onclick=e=>{ if(e.target===bg) close(); };
+  $('#pst-ok').onclick=async()=>{
+    const tb=pasteTable(ta.value); ta.value=''; close();
+    if(!tb.rows.length){ await notify('利用者の行を読み取れませんでした。\nカイポケの「台帳管理 → 利用者情報」の一覧（利用者名・区分・受給者証適用期間が並ぶ画面）を全部選んでコピーし、貼り付けてください。'); return; }
+    await applyPlan(tablePlan(tb.heads, tb.rows, n=>users.some(x=>nameKey(x.name)===nameKey(n))));
+  };
 });
 // 今の名簿をExcelの表で出す。Excelでまとめて書き足して、上の「取り込む」で戻せる(見出しは取込が読める名前にそろえてある)
 $('#u-sheet').addEventListener('click',async()=>{
