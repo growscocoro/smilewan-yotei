@@ -219,6 +219,10 @@ input.mini{width:92px}
       <p class="hint">月をまたいで貯まります。過去の月は上の対象月を切り替えれば、そのまま見返せます。</p>
       <div class="tiles" id="importTiles"></div>
       <div class="row" style="margin-top:14px">
+        <button class="btn" id="xlsOut">この期間の入力データをエクセルで出す</button>
+        <span class="muted">打刻・日ごとの勤務（修正入り）・立替経費・給与集計が1つのファイルに入ります。</span>
+      </div>
+      <div class="row" style="margin-top:14px">
         <button class="btn ghost" id="delMonth">この期間の打刻を削除</button>
         <span class="muted">読み込み直したいときに使います。</span>
       </div>
@@ -1002,7 +1006,50 @@ async function save(filename,html){
   catch(e){ toast('保存は取り消されました'); }
 }
 
+/* 入力データをエクセルで出す（打刻・日ごとの勤務・立替経費・給与集計の4シート） */
+async function exportXlsx(){
+  if(!S.ready){ toast('読み込み中です。少し待ってからもう一度押してください'); return; }
+  if(!(await loadXLSX())){ toast('エクセルを作る部品を読み込めませんでした。通信を確かめてください'); return; }
+  const {from,to}=periodOf(S.y,S.m);
+  const s=summary();
+  const wdOf=d=>WD[new Date(d+'T00:00:00').getDay()];
+  const r2=n=>(n==null||n==='')?'':Math.round(Number(n)*100)/100;
+  // 1) 打刻（入れたままの1件ずつ）
+  const pun=[];
+  for(const b of bucketsFor(S.y,S.m)) for(const p of (S.punches[b]||[])) if(p.d>=iso(from)&&p.d<=iso(to)) pun.push(p);
+  const nameOf=k=>{ const st=staffByKey(k); return st?st.name:('未登録: '+k); };
+  pun.sort((x,y)=> x.d<y.d?-1:x.d>y.d?1: nameOf(x.k)<nameOf(y.k)?-1:nameOf(x.k)>nameOf(y.k)?1: (x.t<y.t?-1:x.t>y.t?1:0));
+  const sh1=[['日付','曜日','氏名','打刻名','時刻']].concat(pun.map(p=>[p.d,wdOf(p.d),nameOf(p.k),p.k,p.t]));
+  // 2) 日ごとの勤務（手で入れた修正も入る）
+  const timesOf={};
+  for(const p of pun){ const id=nameOf(p.k)+'|'+p.d; (timesOf[id]=timesOf[id]||[]).push(p.t); }
+  const sh2=[['日付','曜日','氏名','打刻回数','出勤','退勤','打刻の時刻','実働h（自動）','修正h（手入力）','実働h（確定）','時給','金額','メモ']]
+    .concat(s.rows.map(r=>[r.date,r.wd,r.name,r.count,fmtHM(r.first),fmtHM(r.last),(timesOf[r.name+'|'+r.date]||[]).slice().sort().join(' / '),
+      r2(r.hoursAuto),(r.fix===''||r.fix==null)?'':Number(r.fix),r2(r.hours),r.wage||'',r.pay==null?'':r.pay,
+      r.unknown?'スタッフ未登録':(r.odd&&(r.fix===''||r.fix==null)?'退勤の打刻漏れ':'')]));
+  // 3) 立替経費
+  const sh3=[['日付','氏名','内容','金額']].concat(s.exp.map(e=>[e.date||'',e.who||'',e.item||'',Number(e.amount)||0]));
+  // 4) 給与集計
+  const sh4=[['氏名','打刻名','時給','出勤日数','実働h','給与','交通費','立替経費','支払額','打刻漏れの日数']]
+    .concat(s.per.map(p=>[p.staff.name,p.staff.key,p.staff.wage,p.days,r2(p.hours),p.wage,p.fare,p.reim,p.total,p.alerts]));
+  sh4.push(['合計','','','',r2(s.tot.hours),s.tot.wage,s.per.reduce((a,p)=>a+p.fare,0),s.per.reduce((a,p)=>a+p.reim,0),s.tot.total,s.tot.alerts]);
+  const wb=XLSX.utils.book_new();
+  const add=(name,aoa,widths)=>{ const ws=XLSX.utils.aoa_to_sheet(aoa); ws['!cols']=widths.map(w=>({wch:w})); XLSX.utils.book_append_sheet(wb,ws,name); };
+  add('打刻',sh1,[12,5,16,12,10]);
+  add('日ごとの勤務',sh2,[12,5,16,9,7,7,34,13,15,13,8,10,16]);
+  add('立替経費',sh3,[12,16,30,10]);
+  add('給与集計',sh4,[16,12,8,9,9,10,9,10,10,14]);
+  const buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  a.download='打刻と勤怠_'+S.y+'年'+S.m+'月（'+iso(from)+'〜'+iso(to)+'）.xlsx';
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },3000);
+  toast(pun.length?'エクセルを保存しました':'この期間は打刻がありません（空のファイルを保存しました）');
+}
+
 /* ============================ events ============================ */
+document.getElementById('xlsOut').addEventListener('click',exportXlsx);
 function toast(msg){
   const el=document.createElement('div'); el.className='toast'; el.textContent=msg;
   document.body.appendChild(el); setTimeout(()=>el.remove(),2200);
